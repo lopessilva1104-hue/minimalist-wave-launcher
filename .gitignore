@@ -1,0 +1,17 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+.kotlin
+
+# Keystores & Release Binaries (publish APKs via GitHub Releases)
+*.jks
+*.keystore
+Wave-Launcher-Pro.apk
+app/build/
