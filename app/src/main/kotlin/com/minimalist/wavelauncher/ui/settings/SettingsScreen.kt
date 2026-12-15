@@ -25,10 +25,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
@@ -88,9 +92,14 @@ fun SettingsScreen(
     installedIconPacks: List<InstalledIconPack>,
     hasNotificationAccess: Boolean,
     hasUsageStatsAccess: Boolean,
+    hasLockAccessibilityAccess: Boolean = false,
     onUpdateSettings: ((LauncherSettings) -> LauncherSettings) -> Unit,
     onUnhideApp: (AppItem) -> Unit,
+    onLaunchHiddenApp: (AppItem) -> Unit = {},
+    onAuthenticateHiddenApps: ((() -> Unit) -> Unit) = { it() },
     onOpenFloatingButtonConfig: () -> Unit,
+    onOpenDisplayAreaEditor: () -> Unit = {},
+    onOpenClockIslandEditor: () -> Unit = {},
     onImportCustomFont: () -> Unit,
     onExportBackupJson: () -> Unit,
     onImportBackupJson: () -> Unit,
@@ -98,6 +107,7 @@ fun SettingsScreen(
     onReopenOnboarding: () -> Unit,
     onOpenNotificationAccessSettings: () -> Unit,
     onOpenUsageAccessSettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit = {},
     onRequestContactsAndCalendarPermissions: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -109,6 +119,7 @@ fun SettingsScreen(
         mutableStateOf(settings.notificationSummaryHoursCsv)
     }
     var customHexDraft by remember { mutableStateOf("") }
+    var hiddenAppsUnlockedInSession by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -406,6 +417,22 @@ fun SettingsScreen(
                     }
                 }
 
+                SwitchRow(
+                    label = "Ocultar letras sem aplicativos na barra lateral",
+                    checked = settings.hideEmptyLetters,
+                    contentFg = contentFg,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(hideEmptyLetters = v) } }
+                )
+
+                OutlinedButton(
+                    onClick = onOpenDisplayAreaEditor,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Outlined.AspectRatio, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Ajustar Área de Exibição (Ao Vivo na Home)")
+                }
+
                 Text(
                     text = "Tamanho da Fonte: ${(settings.fontScaleFactor * 100).roundToInt()}%",
                     style = MaterialTheme.typography.labelLarge,
@@ -643,6 +670,28 @@ fun SettingsScreen(
                     contentFg = contentFg,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(showCalendarInHeader = v) } }
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onOpenClockIslandEditor,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.OpenWith, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Mover Ilha")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenDisplayAreaEditor,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.AspectRatio, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Área da Home")
+                    }
+                }
             }
 
             // 6. Animations, Interface & Floating Wave Button
@@ -700,6 +749,58 @@ fun SettingsScreen(
                 }
             }
 
+            // 6B. Global Home Gestures & Smart Search UX
+            SettingsCard(title = "Gestos Globais & Busca Inteligente", contentFg = contentFg) {
+                SwitchRow(
+                    label = "Deslizar para baixo em área vazia expande Notificações",
+                    checked = settings.swipeDownExpandNotifications,
+                    contentFg = contentFg,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(swipeDownExpandNotifications = v) } }
+                )
+                SwitchRow(
+                    label = "Duplo toque em área vazia para bloquear a tela",
+                    checked = settings.doubleTapLockScreen,
+                    contentFg = contentFg,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(doubleTapLockScreen = v) } }
+                )
+                if (settings.doubleTapLockScreen) {
+                    Text(
+                        text = if (hasLockAccessibilityAccess) {
+                            "Serviço de bloqueio ativo (preserva digital e reconhecimento facial)."
+                        } else {
+                            "Requer ativar o serviço minimalista de Acessibilidade do Wave Launcher para bloquear sem desativar a biometria (não lê conteúdo da tela)."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentFg.copy(alpha = 0.72f)
+                    )
+                    if (!hasLockAccessibilityAccess) {
+                        OutlinedButton(
+                            onClick = onOpenAccessibilitySettings,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Ativar Bloqueio em Acessibilidade")
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = contentFg.copy(alpha = 0.1f))
+
+                SwitchRow(
+                    label = "Abrir teclado automaticamente ao acionar a Busca",
+                    checked = settings.autoFocusSearchKeyboard,
+                    contentFg = contentFg,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(autoFocusSearchKeyboard = v) } }
+                )
+                SwitchRow(
+                    label = "Tecla Enter / Buscar abre o 1º resultado da lista",
+                    checked = settings.searchEnterLaunchFirst,
+                    contentFg = contentFg,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(searchEnterLaunchFirst = v) } }
+                )
+            }
+
             // 7. Digital Wellbeing & Smart Context
             SettingsCard(title = "Bem-Estar Digital & Sugestões", contentFg = contentFg) {
                 SwitchRow(
@@ -748,23 +849,77 @@ fun SettingsScreen(
                 }
             }
 
-            // 8. Hidden Apps Manager
-            if (hiddenApps.isNotEmpty()) {
-                SettingsCard(title = "Aplicativos Ocultos (${hiddenApps.size})", contentFg = contentFg) {
+            // 8. Hidden Apps Manager + Biometric Protection
+            SettingsCard(
+                title = "Aplicativos Ocultos & Biometria (${hiddenApps.size})",
+                contentFg = contentFg
+            ) {
+                SwitchRow(
+                    label = "Exigir biometria ou PIN para exibir/abrir Apps Ocultos",
+                    checked = settings.requireBiometricForHiddenApps,
+                    contentFg = contentFg,
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            onAuthenticateHiddenApps {
+                                hiddenAppsUnlockedInSession = true
+                                onUpdateSettings { it.copy(requireBiometricForHiddenApps = true) }
+                            }
+                        } else {
+                            onAuthenticateHiddenApps {
+                                hiddenAppsUnlockedInSession = false
+                                onUpdateSettings { it.copy(requireBiometricForHiddenApps = false) }
+                            }
+                        }
+                    }
+                )
+
+                val isLocked = settings.requireBiometricForHiddenApps && !hiddenAppsUnlockedInSession
+                if (isLocked) {
+                    OutlinedButton(
+                        onClick = {
+                            onAuthenticateHiddenApps {
+                                hiddenAppsUnlockedInSession = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Outlined.Lock, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Desbloquear Apps Ocultos (${hiddenApps.size})")
+                    }
+                } else if (hiddenApps.isEmpty()) {
+                    Text(
+                        text = "Nenhum aplicativo oculto no momento. Segure em qualquer app na lista para ocultá-lo.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentFg.copy(alpha = 0.68f)
+                    )
+                } else {
                     hiddenApps.forEach { app ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onUnhideApp(app) }
-                                .padding(vertical = 6.dp),
+                                .padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(app.displayName, color = contentFg)
-                            TextButton(onClick = { onUnhideApp(app) }) {
-                                Icon(Icons.Outlined.Visibility, contentDescription = null)
-                                Spacer(Modifier.width(4.dp))
-                                Text("Reexibir")
+                            Text(
+                                text = app.displayName,
+                                color = contentFg,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { onLaunchHiddenApp(app) }
+                            )
+                            Row {
+                                TextButton(onClick = { onLaunchHiddenApp(app) }) {
+                                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Abrir")
+                                }
+                                TextButton(onClick = { onUnhideApp(app) }) {
+                                    Icon(Icons.Outlined.Visibility, contentDescription = null)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Reexibir")
+                                }
                             }
                         }
                         HorizontalDivider(color = contentFg.copy(alpha = 0.08f))

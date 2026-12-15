@@ -173,8 +173,69 @@ data class LauncherSettings(
     val usageBreakerLimitMinutes: Int = 30,
     val widgetStackAutoRotate: Boolean = false,
     val widgetStackAutoRotateSeconds: Int = 8,
-    val hideWidgetPageIndicator: Boolean = false
+    val hideWidgetPageIndicator: Boolean = false,
+    // Fase 1: Dynamic Alphabet Sidebar & Display Area Bounds
+    val hideEmptyLetters: Boolean = true,
+    val displayAreaTopFraction: Float = 0.0f,
+    val displayAreaBottomFraction: Float = 0.0f,
+    val displayAreaStartPaddingDp: Int = 0,
+    val displayAreaEndPaddingDp: Int = 0,
+    val syncSidebarWithDisplayArea: Boolean = false,
+    val displayAreaEdgeFade: Boolean = true,
+    val clockIslandOffsetXDp: Float = 0f,
+    val clockIslandOffsetYDp: Float = 0f,
+    // Fase 2: Global Home Gestures, Smart Search & Biometric Hidden Apps
+    val swipeDownExpandNotifications: Boolean = true,
+    val doubleTapLockScreen: Boolean = false,
+    val autoFocusSearchKeyboard: Boolean = true,
+    val searchEnterLaunchFirst: Boolean = true,
+    val recentSearchedAppKeys: List<String> = emptyList(),
+    val requireBiometricForHiddenApps: Boolean = false
 )
+
+object DisplayAreaConstraints {
+    const val MIN_HEIGHT_FRACTION = 0.30f
+    const val MAX_TOP_FRACTION = 0.58f
+    const val MAX_BOTTOM_FRACTION = 0.48f
+    const val MIN_USABLE_WIDTH_DP = 170
+
+    fun clampVerticalFractions(
+        topFraction: Float,
+        bottomFraction: Float,
+        preferAdjustingTop: Boolean = true
+    ): Pair<Float, Float> {
+        var top = topFraction.coerceIn(0f, MAX_TOP_FRACTION)
+        var bottom = bottomFraction.coerceIn(0f, MAX_BOTTOM_FRACTION)
+        val maxCombined = 1f - MIN_HEIGHT_FRACTION
+        if (top + bottom > maxCombined) {
+            if (preferAdjustingTop) {
+                top = (maxCombined - bottom).coerceAtLeast(0f)
+            } else {
+                bottom = (maxCombined - top).coerceAtLeast(0f)
+            }
+        }
+        return top to bottom
+    }
+
+    fun clampHorizontalPaddingDp(
+        startDp: Int,
+        endDp: Int,
+        availableWidthDp: Int = 360,
+        preferAdjustingStart: Boolean = true
+    ): Pair<Int, Int> {
+        val maxCombined = (availableWidthDp - MIN_USABLE_WIDTH_DP).coerceIn(32, 220)
+        var s = startDp.coerceIn(0, 110)
+        var e = endDp.coerceIn(0, 110)
+        if (s + e > maxCombined) {
+            if (preferAdjustingStart) {
+                s = (maxCombined - e).coerceAtLeast(0)
+            } else {
+                e = (maxCombined - s).coerceAtLeast(0)
+            }
+        }
+        return s to e
+    }
+}
 
 @Immutable
 data class AppItem(
@@ -191,7 +252,8 @@ data class AppItem(
     val popupWidgetId: Int? = null,
     val isNoisyMuted: Boolean = false,
     val isDistraction: Boolean = false,
-    val category: AnyconCategory = AnyconCategory.GENERIC_APP
+    val category: AnyconCategory = AnyconCategory.GENERIC_APP,
+    val isWorkProfile: Boolean = false
 ) {
     val displayName: String
         get() = customLabel?.takeIf { it.isNotBlank() } ?: systemLabel
@@ -204,7 +266,11 @@ data class AppItem(
             val trimmed = label.trim()
             if (trimmed.isEmpty()) return "#"
             val decomposed = java.text.Normalizer.normalize(trimmed, java.text.Normalizer.Form.NFD)
-            val firstChar = decomposed.firstOrNull { !Character.isISOControl(it) } ?: return "#"
+            val firstChar = decomposed.firstOrNull { ch ->
+                !Character.isISOControl(ch) &&
+                    !ch.isWhitespace() &&
+                    Character.getType(ch) != Character.NON_SPACING_MARK.toInt()
+            } ?: return "#"
             val upper = firstChar.uppercaseChar()
             return if (upper in 'A'..'Z') upper.toString() else "#"
         }

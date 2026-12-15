@@ -27,7 +27,9 @@ import com.minimalist.wavelauncher.data.system.NotificationAndMediaBridge
 import com.minimalist.wavelauncher.data.system.UsageBreakerPrompt
 import com.minimalist.wavelauncher.data.system.WallpaperContrastMonitor
 import com.minimalist.wavelauncher.data.system.WallpaperContrastState
+import com.minimalist.wavelauncher.data.system.WaveLockAccessibilityService
 import com.minimalist.wavelauncher.data.system.WeatherAndCalendarManager
+import com.minimalist.wavelauncher.data.worker.WeatherSyncWorker
 import com.minimalist.wavelauncher.domain.model.ActivePopupState
 import com.minimalist.wavelauncher.domain.model.AnyconCategory
 import com.minimalist.wavelauncher.domain.model.AppItem
@@ -53,13 +55,18 @@ import com.minimalist.wavelauncher.domain.repository.AppRepository
 import com.minimalist.wavelauncher.domain.repository.FolderAndWidgetRepository
 import com.minimalist.wavelauncher.domain.repository.SettingsRepository
 import com.minimalist.wavelauncher.domain.usecase.UniversalSearchUseCase
+import com.minimalist.wavelauncher.domain.usecase.WavePhysicsCalculator
+import com.minimalist.wavelauncher.ui.components.DisplayAreaDraft
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -101,12 +108,18 @@ data class HomeUiState(
     val hasLocationPermission: Boolean = false,
     val hasNotificationAccess: Boolean = false,
     val hasUsageStatsAccess: Boolean = false,
+    val hasLockAccessibilityAccess: Boolean = false,
+    val showLockAccessibilityPrompt: Boolean = false,
     val showWeatherAgendaModal: Boolean = false,
     val isSettingsOpen: Boolean = false,
+    val isEditingDisplayArea: Boolean = false,
+    val isEditingClockIsland: Boolean = false,
+    val activeWaveSymbols: List<String> = WavePhysicsCalculator.DEFAULT_SYMBOLS,
     val selectedSymbol: String = "★",
     val isWaveScrubbing: Boolean = false,
     val isSearchOpen: Boolean = false,
     val searchState: UniversalSearchState = UniversalSearchState(),
+    val recentSearchedApps: List<AppItem> = emptyList(),
     val managingApp: AppItem? = null,
     val managingStackWidget: WidgetStackItem? = null,
     val activePopup: ActivePopupState? = null,
@@ -149,6 +162,8 @@ class HomeViewModel @Inject constructor(
         val isWaveScrubbing: Boolean = false,
         val isSearchOpen: Boolean = false,
         val isSettingsOpen: Boolean = false,
+        val isEditingDisplayArea: Boolean = false,
+        val isEditingClockIsland: Boolean = false,
         val searchState: UniversalSearchState = UniversalSearchState(),
         val managingAppKey: String? = null,
         val managingWidgetId: Int? = null,
@@ -170,10 +185,14 @@ class HomeViewModel @Inject constructor(
         val hasCalendarPerm: Boolean = false,
         val hasLocationPerm: Boolean = false,
         val hasNotifPerm: Boolean = false,
-        val hasUsagePerm: Boolean = false
+        val hasUsagePerm: Boolean = false,
+        val hasLockAccessPerm: Boolean = false,
+        val showLockAccessibilityPrompt: Boolean = false
     )
 
     private val interactive = MutableStateFlow(InteractiveState())
+    private val _homeResetEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val homeResetEvents: SharedFlow<Unit> = _homeResetEvents.asSharedFlow()
     private var searchJob: Job? = null
     private var citySearchJob: Job? = null
 
@@ -201,8 +220,11 @@ class HomeViewModel @Inject constructor(
             folderAndWidgetRepository.observeQuickNotes(),
             contextAndUsageManager.isAudioHeadsetConnected
         ) { contrast, notes, headset -> Triple(contrast, notes, headset) },
-        deviceStatusManager.torchEnabled
-    ) { (settings, allApps, favorites), (allFolders, widgetStack, inter), (notifs, summaryItems, media), (contrast, quickNotes, headset), torchOn ->
+        combine(
+            deviceStatusManager.torchEnabled,
+            weatherAndCalendarManager.cachedWeatherFlow
+        ) { torch, cachedWeather -> torch to cachedWeather }
+    ) { (settings, allApps, favorites), (allFolders, widgetStack, inter), (notifs, summaryItems, media), (contrast, quickNotes, headset), (torchOn, cachedWeather) ->
         val visibleAz = allApps.filter { !it.isHidden }
         val hidden = allApps.filter { it.isHidden }
         val homeFolders = allFolders
@@ -253,6 +275,21 @@ class HomeViewModel @Inject constructor(
             summaryItems.isNotEmpty() &&
             isSummaryWindowActive(summaryItems, settings.notificationSummaryHoursCsv, inter.forceShowSummary)
 
+        val activeWaveSymbols = WavePhysicsCalculator.buildActiveSymbols(
+            visibleApps = visibleAz,
+            hideEmptyLetters = settings.hideEmptyLetters
+        )
+        val effectiveSymbol = if (inter.selectedSymbol == "★" || inter.selectedSymbol in activeWaveSymbols) {
+            inter.selectedSymbol
+        } else {
+            "★"
+        }
+
+        val visibleByKey = visibleAz.associateBy { it.componentKey }
+        val recentApps = settings.recentSearchedAppKeys.mapNotNull { key ->
+            visibleByKey[key]
+        }.take(3)
+
         HomeUiState(
             settings = settings,
             settingsLoaded = true,
@@ -271,7 +308,7 @@ class HomeViewModel @Inject constructor(
             shouldShowSummaryCard = showSummary,
             forceExpandSummary = inter.forceShowSummary,
             mediaPlayback = media,
-            weatherForecast = inter.weather,
+            weatherForecast = inter.weather ?: cachedWeather,
             upcomingEvents = inter.events,
             citySearchResults = inter.cityResults,
             wallpaperContrast = contrast,
@@ -282,12 +319,18 @@ class HomeViewModel @Inject constructor(
             hasLocationPermission = inter.hasLocationPerm,
             hasNotificationAccess = inter.hasNotifPerm,
             hasUsageStatsAccess = inter.hasUsagePerm,
+            hasLockAccessibilityAccess = inter.hasLockAccessPerm,
+            showLockAccessibilityPrompt = inter.showLockAccessibilityPrompt,
             showWeatherAgendaModal = inter.showWeatherAgendaModal,
             isSettingsOpen = inter.isSettingsOpen,
-            selectedSymbol = inter.selectedSymbol,
+            isEditingDisplayArea = inter.isEditingDisplayArea,
+            isEditingClockIsland = inter.isEditingClockIsland,
+            activeWaveSymbols = activeWaveSymbols,
+            selectedSymbol = effectiveSymbol,
             isWaveScrubbing = inter.isWaveScrubbing,
             isSearchOpen = inter.isSearchOpen,
             searchState = inter.searchState,
+            recentSearchedApps = recentApps,
             managingApp = managing,
             managingStackWidget = managingWidget,
             activePopup = resolvedPopup,
@@ -304,9 +347,9 @@ class HomeViewModel @Inject constructor(
     )
 
     init {
+        WeatherSyncWorker.schedulePeriodicSync(appContext)
         observeWeatherConfigChanges()
         observeContextualSignals()
-        startPeriodicWeatherAndAgendaSync()
         refreshSystemState()
     }
 
@@ -316,6 +359,7 @@ class HomeViewModel @Inject constructor(
                 .map { Triple(it.weatherAutoLocation, it.weatherLatitude, it.weatherLongitude) }
                 .distinctUntilChanged()
                 .collect {
+                    WeatherSyncWorker.enqueueImmediateSync(appContext)
                     refreshWeatherAndAgenda()
                 }
         }
@@ -334,15 +378,6 @@ class HomeViewModel @Inject constructor(
                     headsetConnected = headset
                 )
                 interactive.update { it.copy(contextualSuggestions = suggestions) }
-            }
-        }
-    }
-
-    private fun startPeriodicWeatherAndAgendaSync() {
-        viewModelScope.launch {
-            while (true) {
-                delay(20 * 60 * 1_000L)
-                refreshWeatherAndAgenda()
             }
         }
     }
@@ -380,13 +415,15 @@ class HomeViewModel @Inject constructor(
         ) == PackageManager.PERMISSION_GRANTED
         val hasNotif = notificationAndMediaBridge.isNotificationAccessEnabled()
         val hasUsage = contextAndUsageManager.hasUsageStatsPermission()
+        val hasLockAcc = WaveLockAccessibilityService.isServiceEnabled(appContext)
 
         interactive.update {
             it.copy(
                 hasCalendarPerm = hasCal,
                 hasLocationPerm = hasLoc,
                 hasNotifPerm = hasNotif,
-                hasUsagePerm = hasUsage
+                hasUsagePerm = hasUsage,
+                hasLockAccessPerm = hasLockAcc
             )
         }
     }
@@ -460,6 +497,8 @@ class HomeViewModel @Inject constructor(
                 isWaveScrubbing = false,
                 isSearchOpen = false,
                 isSettingsOpen = false,
+                isEditingDisplayArea = false,
+                isEditingClockIsland = false,
                 searchState = UniversalSearchState(),
                 managingAppKey = null,
                 managingWidgetId = null,
@@ -469,9 +508,31 @@ class HomeViewModel @Inject constructor(
                 showFloatingButtonConfig = false,
                 showHomeQuickMenu = false,
                 showWeatherAgendaModal = false,
+                showLockAccessibilityPrompt = false,
                 usageBreakerPrompt = null
             )
         }
+        _homeResetEvents.tryEmit(Unit)
+    }
+
+    fun onDoubleTapEmptyHome() {
+        if (!uiState.value.settings.doubleTapLockScreen) return
+        if (!WaveLockAccessibilityService.isSupportedOnDevice()) {
+            Toast.makeText(appContext, "Bloqueio nativo requer Android 9+", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val locked = WaveLockAccessibilityService.tryLockScreen()
+        if (!locked) {
+            interactive.update { it.copy(showLockAccessibilityPrompt = true) }
+        }
+    }
+
+    fun dismissLockAccessibilityPrompt() {
+        interactive.update { it.copy(showLockAccessibilityPrompt = false) }
+    }
+
+    fun clearRecentSearchApps() {
+        updateLauncherSettings { it.copy(recentSearchedAppKeys = emptyList()) }
     }
 
     // Built-in Quick Notes & Flashlight Actions
@@ -499,11 +560,67 @@ class HomeViewModel @Inject constructor(
         interactive.update {
             it.copy(
                 isSettingsOpen = show,
+                isEditingDisplayArea = if (show) false else it.isEditingDisplayArea,
+                isEditingClockIsland = if (show) false else it.isEditingClockIsland,
                 showHomeQuickMenu = false,
                 isSearchOpen = false
             )
         }
         if (show) refreshSystemState()
+    }
+
+    fun openDisplayAreaEditor() {
+        interactive.update {
+            it.copy(
+                selectedSymbol = "★",
+                isEditingDisplayArea = true,
+                isEditingClockIsland = false,
+                isSettingsOpen = false,
+                isSearchOpen = false,
+                showHomeQuickMenu = false
+            )
+        }
+    }
+
+    fun commitDisplayAreaBounds(draft: DisplayAreaDraft, closeAfter: Boolean = false) {
+        if (closeAfter) {
+            interactive.update { it.copy(isEditingDisplayArea = false) }
+        }
+        updateLauncherSettings {
+            it.copy(
+                displayAreaTopFraction = draft.topFraction,
+                displayAreaBottomFraction = draft.bottomFraction,
+                displayAreaStartPaddingDp = draft.startPaddingDp,
+                displayAreaEndPaddingDp = draft.endPaddingDp,
+                syncSidebarWithDisplayArea = draft.syncSidebar,
+                displayAreaEdgeFade = draft.edgeFade
+            )
+        }
+    }
+
+    fun openClockIslandEditor() {
+        interactive.update {
+            it.copy(
+                selectedSymbol = "★",
+                isEditingClockIsland = true,
+                isEditingDisplayArea = false,
+                isSettingsOpen = false,
+                isSearchOpen = false,
+                showHomeQuickMenu = false
+            )
+        }
+    }
+
+    fun commitClockIslandOffset(offsetXDp: Float, offsetYDp: Float, closeAfter: Boolean = false) {
+        if (closeAfter) {
+            interactive.update { it.copy(isEditingClockIsland = false) }
+        }
+        updateLauncherSettings {
+            it.copy(
+                clockIslandOffsetXDp = offsetXDp,
+                clockIslandOffsetYDp = offsetYDp
+            )
+        }
     }
 
     fun updateLauncherSettings(transform: (LauncherSettings) -> LauncherSettings) {
@@ -711,8 +828,18 @@ class HomeViewModel @Inject constructor(
         sourceBounds: Rect? = null,
         launchOptions: Bundle? = null
     ) {
+        val launchedFromSearch = interactive.value.isSearchOpen
+        val activeQuery = interactive.value.searchState.query
         appRepository.launchApp(app, sourceBounds, launchOptions)
-        if (interactive.value.isSearchOpen) {
+        if (launchedFromSearch) {
+            if (!app.isHidden && activeQuery.isNotBlank()) {
+                updateLauncherSettings { current ->
+                    val nextRecents = (listOf(app.componentKey) +
+                        current.recentSearchedAppKeys.filterNot { it == app.componentKey })
+                        .take(3)
+                    current.copy(recentSearchedAppKeys = nextRecents)
+                }
+            }
             closeUniversalSearch()
         }
     }

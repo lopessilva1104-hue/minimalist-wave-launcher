@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,40 +37,53 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DashboardCustomize
+import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.minimalist.wavelauncher.data.system.AppWidgetHostManager
 import com.minimalist.wavelauncher.domain.model.AnyconCategory
@@ -92,7 +106,10 @@ import com.minimalist.wavelauncher.domain.usecase.WavePhysicsCalculator
 import com.minimalist.wavelauncher.ui.components.AlphabetWaveScrollbar
 import com.minimalist.wavelauncher.ui.components.AppRowItem
 import com.minimalist.wavelauncher.ui.components.BuiltInLauncherWidgetView
+import com.minimalist.wavelauncher.ui.components.ClockIslandDragOverlay
 import com.minimalist.wavelauncher.ui.components.ContextualSuggestionsCard
+import com.minimalist.wavelauncher.ui.components.DisplayAreaDraft
+import com.minimalist.wavelauncher.ui.components.DisplayAreaEditorOverlay
 import com.minimalist.wavelauncher.ui.components.EmbeddedNotificationCard
 import com.minimalist.wavelauncher.ui.components.FloatingWaveButton
 import com.minimalist.wavelauncher.ui.components.FolderRowItem
@@ -113,6 +130,8 @@ import com.minimalist.wavelauncher.ui.search.UniversalSearchOverlay
 import com.minimalist.wavelauncher.ui.settings.SettingsScreen
 import com.minimalist.wavelauncher.ui.theme.LocalWaveVisualSpec
 import com.minimalist.wavelauncher.ui.theme.rememberLauncherMotion
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -198,7 +217,17 @@ fun HomeScreen(
     onToggleNoisyMuted: (AppItem) -> Unit,
     onToggleDistraction: (AppItem) -> Unit,
     onOpenAppInfo: (AppItem) -> Unit,
-    onUninstallApp: (AppItem) -> Unit
+    onUninstallApp: (AppItem) -> Unit,
+    onOpenDisplayAreaEditor: () -> Unit = {},
+    onCommitDisplayArea: (DisplayAreaDraft, Boolean) -> Unit = { _, _ -> },
+    onOpenClockIslandEditor: () -> Unit = {},
+    onCommitClockIsland: (Float, Float, Boolean) -> Unit = { _, _, _ -> },
+    homeResetEvents: Flow<Unit> = emptyFlow(),
+    onDoubleTapEmptyHome: () -> Unit = {},
+    onDismissLockAccessibilityPrompt: () -> Unit = {},
+    onOpenAccessibilitySettings: () -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
+    onAuthenticateHiddenApps: ((() -> Unit) -> Unit) = { it() }
 ) {
     if (uiState.settingsLoaded && !uiState.settings.onboardingCompleted) {
         OnboardingScreen(
@@ -253,6 +282,36 @@ fun HomeScreen(
     val scrimTintBase = if (visualSpec.isLightPreset) Color.White else Color.Black
     var verticalGestureAccum by remember { mutableFloatStateOf(0f) }
 
+    var liveDisplayDraft by remember(
+        uiState.isEditingDisplayArea,
+        settings.displayAreaTopFraction,
+        settings.displayAreaBottomFraction,
+        settings.displayAreaStartPaddingDp,
+        settings.displayAreaEndPaddingDp,
+        settings.syncSidebarWithDisplayArea,
+        settings.displayAreaEdgeFade
+    ) {
+        mutableStateOf(
+            DisplayAreaDraft(
+                topFraction = settings.displayAreaTopFraction,
+                bottomFraction = settings.displayAreaBottomFraction,
+                startPaddingDp = settings.displayAreaStartPaddingDp,
+                endPaddingDp = settings.displayAreaEndPaddingDp,
+                syncSidebar = settings.syncSidebarWithDisplayArea,
+                edgeFade = settings.displayAreaEdgeFade
+            )
+        )
+    }
+
+    var liveClockOffsetX by remember(uiState.isEditingClockIsland, settings.clockIslandOffsetXDp) {
+        mutableFloatStateOf(settings.clockIslandOffsetXDp)
+    }
+    var liveClockOffsetY by remember(uiState.isEditingClockIsland, settings.clockIslandOffsetYDp) {
+        mutableFloatStateOf(settings.clockIslandOffsetYDp)
+    }
+
+    val isInLayoutEditMode = uiState.isEditingDisplayArea || uiState.isEditingClockIsland
+
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -283,12 +342,15 @@ fun HomeScreen(
                     onClick = {
                         if (uiState.selectedSymbol != "★") onResetToFavorites()
                     },
+                    onDoubleClick = if (settings.doubleTapLockScreen && !isInLayoutEditMode) {
+                        { onDoubleTapEmptyHome() }
+                    } else null,
                     onLongClick = {
-                        onSetShowHomeQuickMenu(true)
+                        if (!isInLayoutEditMode) onSetShowHomeQuickMenu(true)
                     }
                 )
-                .pointerInput(uiState.isSearchOpen, uiState.isSettingsOpen) {
-                    if (!uiState.isSearchOpen && !uiState.isSettingsOpen) {
+                .pointerInput(uiState.isSearchOpen, uiState.isSettingsOpen, isInLayoutEditMode, settings.swipeDownExpandNotifications) {
+                    if (!uiState.isSearchOpen && !uiState.isSettingsOpen && !isInLayoutEditMode) {
                         detectVerticalDragGestures(
                             onDragStart = { verticalGestureAccum = 0f },
                             onVerticalDrag = { change, dragAmount ->
@@ -297,7 +359,7 @@ fun HomeScreen(
                                     verticalGestureAccum = 0f
                                     change.consume()
                                     onOpenSearch()
-                                } else if (verticalGestureAccum > 130f) {
+                                } else if (verticalGestureAccum > 130f && settings.swipeDownExpandNotifications) {
                                     verticalGestureAccum = 0f
                                     change.consume()
                                     expandSystemNotificationShade(context)
@@ -307,80 +369,109 @@ fun HomeScreen(
                     }
                 }
         ) {
-            val startPadding = if (settings.scrollbarSide == ScrollbarSide.LEFT || settings.scrollbarSide == ScrollbarSide.BOTH) {
-                58.dp
+            val baseStartReserveDp = if (settings.scrollbarSide == ScrollbarSide.LEFT || settings.scrollbarSide == ScrollbarSide.BOTH) {
+                58
             } else {
-                24.dp
+                24
             }
-            val endPadding = if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) {
-                58.dp
+            val baseEndReserveDp = if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) {
+                58
             } else {
-                24.dp
+                24
             }
 
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(start = startPadding, end = endPadding, top = 18.dp, bottom = 16.dp)
             ) {
-                Box {
-                    if (settings.showClockWidget) {
-                        ProClockWeatherAgendaHeader(
-                            clockStyle = settings.clockStyle,
-                            foregroundColor = foregroundColor,
-                            accentColor = accentColor,
-                            clockScale = settings.clockScale,
-                            enableTextShadow = settings.enableTextShadow,
-                            weather = if (settings.showWeatherInHeader) uiState.weatherForecast else null,
-                            nextEvent = if (settings.showCalendarInHeader) uiState.upcomingEvents.firstOrNull() else null,
-                            onOpenWeatherAgenda = { onSetShowWeatherAgendaModal(true) },
-                            onLongPressHeader = { onSetShowHomeQuickMenu(true) }
-                        )
-                    }
+                val safeAreaHeightDp = maxHeight
+                val topDisplayPadDp = safeAreaHeightDp * liveDisplayDraft.topFraction
+                val bottomDisplayPadDp = safeAreaHeightDp * liveDisplayDraft.bottomFraction
+                val startPadding = baseStartReserveDp.dp
+                val endPadding = baseEndReserveDp.dp
 
-                    DropdownMenu(
-                        expanded = uiState.showHomeQuickMenu,
-                        onDismissRequest = { onSetShowHomeQuickMenu(false) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = startPadding, end = endPadding, top = 18.dp, bottom = 16.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.offset(
+                            x = liveClockOffsetX.dp,
+                            y = liveClockOffsetY.dp
+                        )
                     ) {
-                        DropdownMenuItem(
-                            text = { Text("Aparência & Configurações Wave Pro") },
-                            leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-                            onClick = { onSetShowSettings(true) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Adicionar Widget (Integrados & Sistema)") },
-                            leadingIcon = { Icon(Icons.Outlined.Widgets, contentDescription = null) },
-                            onClick = { onOpenWidgetPicker(WidgetBindTarget.TopStack) }
-                        )
-                        if (uiState.widgetStack.isNotEmpty()) {
-                            DropdownMenuItem(
-                                text = { Text("Gerenciar Pilha de Widgets") },
-                                leadingIcon = { Icon(Icons.Outlined.DashboardCustomize, contentDescription = null) },
-                                onClick = { onOpenWidgetManager(uiState.widgetStack.first()) }
+                        if (settings.showClockWidget) {
+                            ProClockWeatherAgendaHeader(
+                                clockStyle = settings.clockStyle,
+                                foregroundColor = foregroundColor,
+                                accentColor = accentColor,
+                                clockScale = settings.clockScale,
+                                enableTextShadow = settings.enableTextShadow,
+                                weather = if (settings.showWeatherInHeader) uiState.weatherForecast else null,
+                                nextEvent = if (settings.showCalendarInHeader) uiState.upcomingEvents.firstOrNull() else null,
+                                onOpenWeatherAgenda = {
+                                    if (!isInLayoutEditMode) onSetShowWeatherAgendaModal(true)
+                                },
+                                onLongPressHeader = {
+                                    if (!isInLayoutEditMode) onSetShowHomeQuickMenu(true)
+                                }
                             )
                         }
-                        DropdownMenuItem(
-                            text = { Text("Clima & Agenda Completa") },
-                            leadingIcon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null) },
-                            onClick = { onSetShowWeatherAgendaModal(true) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Nova Pasta Pop-up na Home") },
-                            leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null) },
-                            onClick = onOpenCreateFolder
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Botão Flutuante Wave") },
-                            leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
-                            onClick = {
-                                onSetShowHomeQuickMenu(false)
-                                onSetShowFloatingButtonConfig(true)
+
+                        DropdownMenu(
+                            expanded = uiState.showHomeQuickMenu,
+                            onDismissRequest = { onSetShowHomeQuickMenu(false) }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Aparência & Configurações Wave Pro") },
+                                leadingIcon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                                onClick = { onSetShowSettings(true) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Ajustar Área de Exibição") },
+                                leadingIcon = { Icon(Icons.Outlined.AspectRatio, contentDescription = null) },
+                                onClick = onOpenDisplayAreaEditor
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Posicionar Ilha de Relógio/Clima") },
+                                leadingIcon = { Icon(Icons.Outlined.OpenWith, contentDescription = null) },
+                                onClick = onOpenClockIslandEditor
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Adicionar Widget (Integrados & Sistema)") },
+                                leadingIcon = { Icon(Icons.Outlined.Widgets, contentDescription = null) },
+                                onClick = { onOpenWidgetPicker(WidgetBindTarget.TopStack) }
+                            )
+                            if (uiState.widgetStack.isNotEmpty()) {
+                                DropdownMenuItem(
+                                    text = { Text("Gerenciar Pilha de Widgets") },
+                                    leadingIcon = { Icon(Icons.Outlined.DashboardCustomize, contentDescription = null) },
+                                    onClick = { onOpenWidgetManager(uiState.widgetStack.first()) }
+                                )
                             }
-                        )
+                            DropdownMenuItem(
+                                text = { Text("Clima & Agenda Completa") },
+                                leadingIcon = { Icon(Icons.Outlined.CalendarMonth, contentDescription = null) },
+                                onClick = { onSetShowWeatherAgendaModal(true) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Nova Pasta Pop-up na Home") },
+                                leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, contentDescription = null) },
+                                onClick = onOpenCreateFolder
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Botão Flutuante Wave") },
+                                leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
+                                onClick = {
+                                    onSetShowHomeQuickMenu(false)
+                                    onSetShowFloatingButtonConfig(true)
+                                }
+                            )
+                        }
                     }
-                }
 
                 // Widget Stack (supports both 3rd-party Android widgets and Built-in Minimalist Widgets!)
                 if (uiState.selectedSymbol == "★" && uiState.widgetStack.isNotEmpty()) {
@@ -486,22 +577,24 @@ fun HomeScreen(
                         uiState.mediaPlayback != null ||
                         uiState.contextualSuggestions != null ||
                         uiState.shouldShowSummaryCard
-                    val dynamicBias = if (hasTopCards) {
+                    val baseBias = if (liveDisplayDraft.topFraction > 0.02f) {
+                        (settings.favoritesVerticalBias * 0.25f).coerceIn(0.01f, 0.25f)
+                    } else if (hasTopCards) {
                         (settings.favoritesVerticalBias * 0.35f).coerceIn(0.03f, 0.25f)
                     } else {
                         settings.favoritesVerticalBias.coerceIn(0.05f, 0.75f)
                     }
-                    Spacer(modifier = Modifier.weight(dynamicBias))
+                    Spacer(modifier = Modifier.weight(baseBias))
                 } else {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = uiState.selectedSymbol,
-                            style = MaterialTheme.typography.displayMedium.copy(
+                            style = MaterialTheme.typography.headlineMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 color = accentColor
                             )
@@ -522,14 +615,36 @@ fun HomeScreen(
                 }
 
                 val notifIndentDp = if (settings.iconStyleMode == IconStyleMode.TEXT_ONLY) 0 else (settings.iconSizeDp + 16)
+                val isFavoritesMode = uiState.selectedSymbol == "★"
+
+                // Continuous A-Z entries & dynamic letter -> index mapping (no empty headers ever rendered!)
+                val (continuousAzEntries, letterToIndexMap) = remember(uiState.visibleAlphabetApps) {
+                    buildContinuousAzEntries(uiState.visibleAlphabetApps)
+                }
+                val favoritesListState = rememberLazyListState()
+                val azListState = rememberLazyListState()
+
+                LaunchedEffect(homeResetEvents) {
+                    homeResetEvents.collect {
+                        runCatching { favoritesListState.animateScrollToItem(0) }
+                    }
+                }
+
+                LaunchedEffect(uiState.selectedSymbol, letterToIndexMap) {
+                    val sym = uiState.selectedSymbol
+                    if (sym != "★" && continuousAzEntries.isNotEmpty()) {
+                        val targetIdx = resolveTargetIndexForSymbol(sym, letterToIndexMap, continuousAzEntries.size)
+                        if (targetIdx >= 0) {
+                            azListState.scrollToItem(targetIdx)
+                        }
+                    }
+                }
 
                 AnimatedContent(
-                    targetState = uiState.selectedSymbol,
+                    targetState = isFavoritesMode,
                     transitionSpec = {
-                        val initialIdx = WavePhysicsCalculator.symbolIndex(initialState)
-                        val targetIdx = WavePhysicsCalculator.symbolIndex(targetState)
-                        val direction = if (targetIdx >= initialIdx) 1 else -1
-                        val dur = motion.scaledDuration(135)
+                        val direction = if (!targetState) 1 else -1
+                        val dur = motion.scaledDuration(140)
                         (fadeIn(tween(dur)) + slideInVertically(tween(dur)) { fullH ->
                             direction * (fullH / 16).coerceIn(14, 42)
                         }) togetherWith (fadeOut(tween((dur * 0.75f).toInt().coerceAtLeast(50))) +
@@ -537,105 +652,185 @@ fun HomeScreen(
                                 -direction * (fullH / 20).coerceIn(10, 32)
                             })
                     },
-                    label = "DirectionalAppListSymbolTransition",
-                    modifier = Modifier.weight(1f)
-                ) { symbol ->
-                    val appsForSymbol = if (symbol == "★") {
-                        uiState.favoriteApps
-                    } else {
-                        uiState.visibleAlphabetApps.filter { it.sectionLetter == symbol }
-                    }
-                    val foldersForSymbol = if (symbol == "★") uiState.homeFolders else emptyList()
+                    label = "HomeModeTransition",
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(
+                            start = liveDisplayDraft.startPaddingDp.dp,
+                            end = liveDisplayDraft.endPaddingDp.dp
+                        )
+                        .verticalDisplayEdgeFade(
+                            enabled = liveDisplayDraft.edgeFade &&
+                                (liveDisplayDraft.topFraction > 0.01f || liveDisplayDraft.bottomFraction > 0.01f),
+                            fadeHeightDp = 18.dp
+                        )
+                ) { showFavorites ->
+                    if (showFavorites) {
+                        val appsForFavorites = uiState.favoriteApps
+                        val foldersForFavorites = uiState.homeFolders
 
-                    if (appsForSymbol.isEmpty() && foldersForSymbol.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 24.dp)
-                        ) {
-                            Text(
-                                text = if (symbol == "★") {
-                                    "Deslize na barra alfabética à direita para explorar apps, ou segure na tela para abrir Temas & Widgets ★"
-                                } else {
-                                    "Nenhum aplicativo em \"$symbol\""
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = foregroundColor.copy(alpha = 0.72f)
-                            )
+                        if (appsForFavorites.isEmpty() && foldersForFavorites.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 24.dp + topDisplayPadDp,
+                                        bottom = 24.dp + bottomDisplayPadDp
+                                    )
+                            ) {
+                                Text(
+                                    text = "Deslize na barra alfabética à direita para explorar apps, ou segure na tela para abrir Temas & Widgets ★",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = foregroundColor.copy(alpha = 0.72f)
+                                )
+                            }
+                        } else {
+                            LazyColumn(
+                                state = favoritesListState,
+                                contentPadding = PaddingValues(
+                                    top = 8.dp + topDisplayPadDp,
+                                    bottom = 68.dp + bottomDisplayPadDp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                items(
+                                    items = foldersForFavorites,
+                                    key = { "folder_${it.folderId}" }
+                                ) { folder ->
+                                    FolderRowItem(
+                                        folder = folder,
+                                        settings = settings,
+                                        foregroundColor = foregroundColor,
+                                        onOpenPopup = { onOpenFolderPopup(folder) },
+                                        onLongClick = { onOpenFolderPopup(folder) },
+                                        modifier = Modifier.animateItem()
+                                    )
+                                }
+
+                                itemsIndexed(
+                                    items = appsForFavorites,
+                                    key = { _, it -> "fav_${it.componentKey}_${it.userSerial}" }
+                                ) { index, app ->
+                                    val inlineNotif = uiState.notificationsByPackage[app.packageName]
+                                    AppRowItem(
+                                        app = app,
+                                        settings = settings,
+                                        foregroundColor = foregroundColor,
+                                        staggerIndex = index,
+                                        getCachedIcon = getCachedIcon,
+                                        loadIconAsync = loadIconAsync,
+                                        onClick = { onLaunchApp(app, null, null) },
+                                        onClickWithBounds = { rect, opts -> onLaunchApp(app, rect, opts) },
+                                        onLongClick = { onOpenAppManagement(app) },
+                                        onSwipeRight = { onOpenAppPopup(app) },
+                                        modifier = Modifier.animateItem(),
+                                        embeddedContent = if (inlineNotif != null) {
+                                            {
+                                                EmbeddedNotificationCard(
+                                                    notification = inlineNotif,
+                                                    startIndentDp = notifIndentDp,
+                                                    foregroundColor = foregroundColor,
+                                                    accentColor = accentColor,
+                                                    onOpenNotification = { onOpenNotification(inlineNotif) },
+                                                    onDismissNotification = { onDismissNotification(inlineNotif.key) },
+                                                    onSendInlineReply = { reply -> onSendInlineReply(inlineNotif, reply) }
+                                                )
+                                            }
+                                        } else null
+                                    )
+                                }
+                            }
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 68.dp),
+                            state = azListState,
+                            contentPadding = PaddingValues(
+                                top = 6.dp + topDisplayPadDp,
+                                bottom = 72.dp + bottomDisplayPadDp
+                            ),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             items(
-                                items = foldersForSymbol,
-                                key = { "folder_${it.folderId}" }
-                            ) { folder ->
-                                FolderRowItem(
-                                    folder = folder,
-                                    settings = settings,
-                                    foregroundColor = foregroundColor,
-                                    onOpenPopup = { onOpenFolderPopup(folder) },
-                                    onLongClick = { onOpenFolderPopup(folder) },
-                                    modifier = Modifier.animateItem()
-                                )
-                            }
-
-                            itemsIndexed(
-                                items = appsForSymbol,
-                                key = { _, it -> "${symbol}_${it.componentKey}_${it.userSerial}" }
-                            ) { index, app ->
-                                val inlineNotif = uiState.notificationsByPackage[app.packageName]
-                                AppRowItem(
-                                    app = app,
-                                    settings = settings,
-                                    foregroundColor = foregroundColor,
-                                    staggerIndex = if (symbol == "★") index else -1,
-                                    getCachedIcon = getCachedIcon,
-                                    loadIconAsync = loadIconAsync,
-                                    onClick = { onLaunchApp(app, null, null) },
-                                    onClickWithBounds = { rect, opts -> onLaunchApp(app, rect, opts) },
-                                    onLongClick = { onOpenAppManagement(app) },
-                                    onSwipeRight = { onOpenAppPopup(app) },
-                                    modifier = Modifier.animateItem(),
-                                    embeddedContent = if (inlineNotif != null) {
-                                        {
-                                            EmbeddedNotificationCard(
-                                                notification = inlineNotif,
-                                                startIndentDp = notifIndentDp,
-                                                foregroundColor = foregroundColor,
-                                                accentColor = accentColor,
-                                                onOpenNotification = { onOpenNotification(inlineNotif) },
-                                                onDismissNotification = { onDismissNotification(inlineNotif.key) },
-                                                onSendInlineReply = { reply -> onSendInlineReply(inlineNotif, reply) }
+                                items = continuousAzEntries,
+                                key = { entry ->
+                                    when (entry) {
+                                        is AzListEntry.LetterHeader -> "hdr_${entry.letter}"
+                                        is AzListEntry.AppEntry -> "az_${entry.app.componentKey}_${entry.app.userSerial}"
+                                        AzListEntry.SettingsFooter -> "wave_settings_footer"
+                                    }
+                                },
+                                contentType = { entry ->
+                                    when (entry) {
+                                        is AzListEntry.LetterHeader -> 1
+                                        is AzListEntry.AppEntry -> 2
+                                        AzListEntry.SettingsFooter -> 3
+                                    }
+                                }
+                            ) { entry ->
+                                when (entry) {
+                                    is AzListEntry.LetterHeader -> {
+                                        Text(
+                                            text = entry.letter,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = accentColor
+                                            ),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 2.dp)
+                                        )
+                                    }
+                                    is AzListEntry.AppEntry -> {
+                                        val app = entry.app
+                                        val inlineNotif = uiState.notificationsByPackage[app.packageName]
+                                        AppRowItem(
+                                            app = app,
+                                            settings = settings,
+                                            foregroundColor = foregroundColor,
+                                            staggerIndex = -1,
+                                            getCachedIcon = getCachedIcon,
+                                            loadIconAsync = loadIconAsync,
+                                            onClick = { onLaunchApp(app, null, null) },
+                                            onClickWithBounds = { rect, opts -> onLaunchApp(app, rect, opts) },
+                                            onLongClick = { onOpenAppManagement(app) },
+                                            onSwipeRight = { onOpenAppPopup(app) },
+                                            embeddedContent = if (inlineNotif != null) {
+                                                {
+                                                    EmbeddedNotificationCard(
+                                                        notification = inlineNotif,
+                                                        startIndentDp = notifIndentDp,
+                                                        foregroundColor = foregroundColor,
+                                                        accentColor = accentColor,
+                                                        onOpenNotification = { onOpenNotification(inlineNotif) },
+                                                        onDismissNotification = { onDismissNotification(inlineNotif.key) },
+                                                        onSendInlineReply = { reply -> onSendInlineReply(inlineNotif, reply) }
+                                                    )
+                                                }
+                                            } else null
+                                        )
+                                    }
+                                    AzListEntry.SettingsFooter -> {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onSetShowSettings(true) }
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Settings,
+                                                contentDescription = null,
+                                                tint = accentColor
+                                            )
+                                            Spacer(modifier = Modifier.padding(horizontal = 8.dp))
+                                            Text(
+                                                text = "Configurações Wave Launcher Pro",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = foregroundColor
                                             )
                                         }
-                                    } else null
-                                )
-                            }
-
-                            if (symbol == "#") {
-                                item(key = "wave_settings_entry") {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateItem()
-                                            .clickable { onSetShowSettings(true) }
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Settings,
-                                            contentDescription = null,
-                                            tint = accentColor
-                                        )
-                                        Spacer(modifier = Modifier.padding(horizontal = 8.dp))
-                                        Text(
-                                            text = "Configurações Wave Launcher Pro",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = foregroundColor
-                                        )
                                     }
                                 }
                             }
@@ -644,8 +839,12 @@ fun HomeScreen(
                 }
             }
 
+            val sidebarTopPad = if (liveDisplayDraft.syncSidebar) topDisplayPadDp else 0.dp
+            val sidebarBottomPad = if (liveDisplayDraft.syncSidebar) bottomDisplayPadDp else 0.dp
+
             if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) {
                 AlphabetWaveScrollbar(
+                    symbols = uiState.activeWaveSymbols,
                     selectedSymbol = uiState.selectedSymbol,
                     isLeftEdge = false,
                     showFloatingBubble = settings.showWaveBubble,
@@ -655,13 +854,13 @@ fun HomeScreen(
                     onSymbolSelected = onWaveSymbolSelected,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
+                        .padding(top = sidebarTopPad, bottom = sidebarBottomPad)
                 )
             }
 
             if (settings.scrollbarSide == ScrollbarSide.LEFT || settings.scrollbarSide == ScrollbarSide.BOTH) {
                 AlphabetWaveScrollbar(
+                    symbols = uiState.activeWaveSymbols,
                     selectedSymbol = uiState.selectedSymbol,
                     isLeftEdge = true,
                     showFloatingBubble = settings.showWaveBubble,
@@ -671,12 +870,11 @@ fun HomeScreen(
                     onSymbolSelected = onWaveSymbolSelected,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .statusBarsPadding()
-                        .navigationBarsPadding()
+                        .padding(top = sidebarTopPad, bottom = sidebarBottomPad)
                 )
             }
 
-            if (settings.showFloatingButton && !uiState.isWaveScrubbing) {
+            if (settings.showFloatingButton && !uiState.isWaveScrubbing && !isInLayoutEditMode) {
                 FloatingWaveButton(
                     tapAction = settings.floatingTapAction,
                     swipeUpAction = settings.floatingSwipeUpAction,
@@ -687,13 +885,60 @@ fun HomeScreen(
                     onLongPressConfigure = { onSetShowFloatingButtonConfig(true) },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .navigationBarsPadding()
                         .padding(
                             end = if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) 56.dp else 24.dp,
                             bottom = 22.dp
                         )
                 )
             }
+            }
+        }
+
+        // Interactive Display Area Live Editor Overlay
+        if (uiState.isEditingDisplayArea) {
+            val baseStartReserve = if (settings.scrollbarSide == ScrollbarSide.LEFT || settings.scrollbarSide == ScrollbarSide.BOTH) 58 else 24
+            val baseEndReserve = if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) 58 else 24
+            DisplayAreaEditorOverlay(
+                initialDraft = liveDisplayDraft,
+                baseStartSidebarReserveDp = baseStartReserve,
+                baseEndSidebarReserveDp = baseEndReserve,
+                accentColor = accentColor,
+                onDraftChangedLive = { updated -> liveDisplayDraft = updated },
+                onCommitToStore = { updated ->
+                    liveDisplayDraft = updated
+                    onCommitDisplayArea(updated, false)
+                },
+                onSaveAndClose = { finalDraft ->
+                    liveDisplayDraft = finalDraft
+                    onCommitDisplayArea(finalDraft, true)
+                },
+                onCancel = {
+                    onCommitDisplayArea(liveDisplayDraft, true)
+                }
+            )
+        }
+
+        // Interactive Clock/Weather Island Drag Overlay
+        if (uiState.isEditingClockIsland) {
+            ClockIslandDragOverlay(
+                initialOffsetXDp = liveClockOffsetX,
+                initialOffsetYDp = liveClockOffsetY,
+                accentColor = accentColor,
+                onOffsetChangedLive = { x, y ->
+                    liveClockOffsetX = x
+                    liveClockOffsetY = y
+                },
+                onCommitToStore = { x, y ->
+                    liveClockOffsetX = x
+                    liveClockOffsetY = y
+                    onCommitClockIsland(x, y, false)
+                },
+                onSaveAndClose = { x, y ->
+                    liveClockOffsetX = x
+                    liveClockOffsetY = y
+                    onCommitClockIsland(x, y, true)
+                }
+            )
         }
 
         // Universal Search Overlay
@@ -710,6 +955,7 @@ fun HomeScreen(
         ) {
             UniversalSearchOverlay(
                 searchState = uiState.searchState,
+                recentSearchedApps = uiState.recentSearchedApps,
                 recentOrSuggestedApps = uiState.favoriteApps.ifEmpty { uiState.visibleAlphabetApps },
                 settings = settings,
                 getCachedIcon = getCachedIcon,
@@ -719,6 +965,7 @@ fun HomeScreen(
                 onLaunchAppWithBounds = onLaunchApp,
                 onLongPressApp = onOpenAppManagement,
                 onLaunchShortcut = onLaunchShortcut,
+                onClearRecentSearches = onClearRecentSearches,
                 onOpenLauncherSettings = { onSetShowSettings(true) },
                 onDismiss = onCloseSearch
             )
@@ -736,9 +983,17 @@ fun HomeScreen(
                 installedIconPacks = uiState.installedIconPacks,
                 hasNotificationAccess = uiState.hasNotificationAccess,
                 hasUsageStatsAccess = uiState.hasUsageStatsAccess,
+                hasLockAccessibilityAccess = uiState.hasLockAccessibilityAccess,
                 onUpdateSettings = onUpdateSettings,
                 onUnhideApp = onToggleHidden,
+                onLaunchHiddenApp = { app ->
+                    onSetShowSettings(false)
+                    onLaunchApp(app, null, null)
+                },
+                onAuthenticateHiddenApps = onAuthenticateHiddenApps,
                 onOpenFloatingButtonConfig = { onSetShowFloatingButtonConfig(true) },
+                onOpenDisplayAreaEditor = onOpenDisplayAreaEditor,
+                onOpenClockIslandEditor = onOpenClockIslandEditor,
                 onImportCustomFont = onImportCustomFont,
                 onExportBackupJson = onExportBackupJson,
                 onImportBackupJson = onImportBackupJson,
@@ -746,6 +1001,7 @@ fun HomeScreen(
                 onReopenOnboarding = onReopenOnboarding,
                 onOpenNotificationAccessSettings = onOpenNotificationAccessSettings,
                 onOpenUsageAccessSettings = onOpenUsageAccessSettings,
+                onOpenAccessibilitySettings = onOpenAccessibilitySettings,
                 onRequestContactsAndCalendarPermissions = onRequestAllOptionalPermissions,
                 onClose = { onSetShowSettings(false) }
             )
@@ -921,6 +1177,33 @@ fun HomeScreen(
             )
         }
 
+        if (uiState.showLockAccessibilityPrompt) {
+            AlertDialog(
+                onDismissRequest = onDismissLockAccessibilityPrompt,
+                title = { Text("Ativar Bloqueio por Duplo Toque") },
+                text = {
+                    Text(
+                        "Para bloquear a tela preservando o desbloqueio por digital ou reconhecimento facial (Android 9+), ative o serviço minimalista \"Wave Launcher — Bloqueio por Duplo Toque\" em Acessibilidade.\n\nO serviço não lê nenhum conteúdo da sua tela."
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onDismissLockAccessibilityPrompt()
+                            onOpenAccessibilitySettings()
+                        }
+                    ) {
+                        Text("Abrir Acessibilidade")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismissLockAccessibilityPrompt) {
+                        Text("Agora não")
+                    }
+                }
+            )
+        }
+
         if (uiState.showFloatingButtonConfig) {
             FloatingButtonConfigDialog(
                 settings = settings,
@@ -931,6 +1214,86 @@ fun HomeScreen(
             )
         }
     }
+}
+
+private sealed interface AzListEntry {
+    data class LetterHeader(val letter: String) : AzListEntry
+    data class AppEntry(val app: AppItem) : AzListEntry
+    data object SettingsFooter : AzListEntry
+}
+
+private fun buildContinuousAzEntries(visibleApps: List<AppItem>): Pair<List<AzListEntry>, Map<String, Int>> {
+    if (visibleApps.isEmpty()) {
+        return listOf(AzListEntry.SettingsFooter) to emptyMap()
+    }
+    val bySection = visibleApps.groupBy { it.sectionLetter }
+    val entries = ArrayList<AzListEntry>(visibleApps.size + 28)
+    val indexMap = LinkedHashMap<String, Int>(28)
+
+    for (c in 'A'..'Z') {
+        val letter = c.toString()
+        val apps = bySection[letter]
+        if (!apps.isNullOrEmpty()) {
+            indexMap[letter] = entries.size
+            entries.add(AzListEntry.LetterHeader(letter))
+            for (app in apps) {
+                entries.add(AzListEntry.AppEntry(app))
+            }
+        }
+    }
+    val hashApps = bySection["#"]
+    if (!hashApps.isNullOrEmpty()) {
+        indexMap["#"] = entries.size
+        entries.add(AzListEntry.LetterHeader("#"))
+        for (app in hashApps) {
+            entries.add(AzListEntry.AppEntry(app))
+        }
+    }
+    entries.add(AzListEntry.SettingsFooter)
+    return entries to indexMap
+}
+
+private fun resolveTargetIndexForSymbol(
+    symbol: String,
+    letterToIndexMap: Map<String, Int>,
+    totalSize: Int
+): Int {
+    if (totalSize <= 0) return -1
+    letterToIndexMap[symbol]?.let { return it.coerceIn(0, totalSize - 1) }
+    if (symbol.length == 1 && symbol[0] in 'A'..'Z') {
+        for (c in symbol[0]..'Z') {
+            letterToIndexMap[c.toString()]?.let { return it.coerceIn(0, totalSize - 1) }
+        }
+        for (c in symbol[0] downTo 'A') {
+            letterToIndexMap[c.toString()]?.let { return it.coerceIn(0, totalSize - 1) }
+        }
+    }
+    return (totalSize - 1).coerceAtLeast(0)
+}
+
+private fun Modifier.verticalDisplayEdgeFade(
+    enabled: Boolean,
+    fadeHeightDp: Dp
+): Modifier {
+    if (!enabled) return this
+    return this
+        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val h = size.height
+            if (h > 40f) {
+                val fadeFrac = (fadeHeightDp.toPx() / h).coerceIn(0.01f, 0.14f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        fadeFrac to Color.Black,
+                        (1f - fadeFrac) to Color.Black,
+                        1f to Color.Transparent
+                    ),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+        }
 }
 
 @SuppressLint("WrongConstant")

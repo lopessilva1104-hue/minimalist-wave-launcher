@@ -50,7 +50,8 @@ class AppRepositoryImpl @Inject constructor(
                     className = it.className,
                     userSerial = it.userSerial,
                     systemLabel = it.systemLabel,
-                    category = it.category
+                    category = it.category,
+                    isWorkProfile = it.isWorkProfile
                 )
             })
         }
@@ -76,7 +77,8 @@ class AppRepositoryImpl @Inject constructor(
                 popupWidgetId = meta?.popupWidgetId,
                 isNoisyMuted = meta?.isNoisyMuted ?: false,
                 isDistraction = meta?.isDistraction ?: false,
-                category = raw.category
+                category = raw.category,
+                isWorkProfile = raw.isWorkProfile
             )
         }.sortedWith { a, b ->
             collator.compare(a.displayName, b.displayName)

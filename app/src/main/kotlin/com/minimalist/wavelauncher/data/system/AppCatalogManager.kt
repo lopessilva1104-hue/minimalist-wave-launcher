@@ -50,6 +50,7 @@ data class RawLauncherApp(
     val className: String,
     val userSerial: Long,
     val userHandle: UserHandle,
+    val isWorkProfile: Boolean,
     val systemLabel: String,
     val category: AnyconCategory
 )
@@ -141,38 +142,43 @@ class AppCatalogManager @Inject constructor(
 
     private fun queryAllLauncherActivities(): List<RawLauncherApp> {
         val myPackage = context.packageName
+        val primaryHandle = Process.myUserHandle()
+        val primarySerial = runCatching { userManager.getSerialNumberForUser(primaryHandle) }.getOrDefault(0L)
         val profiles = runCatching { userManager.userProfiles }.getOrNull()
             ?.takeIf { it.isNotEmpty() }
-            ?: listOf(Process.myUserHandle())
+            ?: listOf(primaryHandle)
 
         val result = ArrayList<RawLauncherApp>(128)
         for (profile in profiles) {
-            val serial = runCatching { userManager.getSerialNumberForUser(profile) }.getOrDefault(0L)
+            val serial = runCatching { userManager.getSerialNumberForUser(profile) }.getOrDefault(primarySerial)
+            val isWorkOrClone = (profile != primaryHandle && serial != primarySerial)
             val activities: List<LauncherActivityInfo> = runCatching {
                 launcherApps.getActivityList(null, profile)
             }.getOrDefault(emptyList())
 
             for (info in activities) {
                 val component = info.componentName ?: continue
-                if (component.packageName == myPackage) continue
-                val key = "${component.packageName}/${component.className}"
+                if (component.packageName == myPackage && !isWorkOrClone) continue
+                val baseKey = "${component.packageName}/${component.className}"
+                val qualifiedKey = if (isWorkOrClone) "${baseKey}#u$serial" else baseKey
                 val label = info.label?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
                     ?: component.packageName
                 val category = AnyconCatalog.inferCategory(component.packageName, info.applicationInfo)
                 result.add(
                     RawLauncherApp(
-                        componentKey = key,
+                        componentKey = qualifiedKey,
                         packageName = component.packageName,
                         className = component.className,
                         userSerial = serial,
                         userHandle = profile,
+                        isWorkProfile = isWorkOrClone,
                         systemLabel = label,
                         category = category
                     )
                 )
             }
         }
-        return result.distinctBy { "${it.componentKey}#${it.userSerial}" }
+        return result.distinctBy { it.componentKey }
     }
 
     fun invalidateIconCache() {
@@ -203,13 +209,14 @@ class AppCatalogManager @Inject constructor(
             val density = context.resources.displayMetrics.density
             val targetPx = (settings.iconSizeDp * density * 1.5f).toInt().coerceIn(72, 256)
 
+            val rawComponentForIconPack = app.componentKey.substringBefore("#u")
             val customOrPackDrawable = externalIconResolver?.loadDrawableOrNull(
                 iconPackPackage = if (settings.iconStyleMode == IconStyleMode.ICON_PACK) {
                     settings.selectedIconPackPackage
                 } else {
                     null
                 },
-                componentKey = app.componentKey,
+                componentKey = rawComponentForIconPack,
                 customIconKey = app.customIconKey
             )
 
@@ -345,6 +352,7 @@ class AppCatalogManager @Inject constructor(
             launcherApps.startMainActivity(component, handle, sourceBounds, launchOptions)
             true
         }.getOrElse {
+            if (app.isWorkProfile) return@getOrElse false
             runCatching {
                 val fallback = context.packageManager.getLaunchIntentForPackage(app.packageName)
                     ?.apply {

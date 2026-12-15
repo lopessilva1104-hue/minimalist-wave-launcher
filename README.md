@@ -33,7 +33,8 @@ O **Minimalist Wave Launcher Pro** substitui a tela inicial do Android por uma e
 
 | Recurso | Detalhes Técnicos |
 | :--- | :--- |
-| **Alphabet Wave Scrollbar** | Curva suave gaussiana + cosseno que desloca as letras próximas ao polegar (`translationX`) e escala progressivamente a crista até `1.62x`, mantendo legibilidade sob o dedo. |
+| **Alphabet Wave Scrollbar Dinâmica** | Oculta automaticamente letras sem aplicativos (`hideEmptyLetters`), normaliza acentos (`Normalizer.Form.NFD`), exibe `#` apenas quando necessário e usa `FloatArray` primitivo sem alocações na fase de desenho (`Modifier.graphicsLayer`). |
+| **Ajuste Ao Vivo da Área de Exibição & Ilha** | Editor interativo direto sobre a Home com moldura tracejada e 4 alças arrastáveis (Topo, Base, Esquerda, Direita), sincronização opcional da barra lateral e reposicionamento livre da Ilha de Relógio/Clima. |
 | **Bolha Flutuante & Spring Back** | Indicador lateral acompanha o eixo `Y` com física de mola e retorna com `Spring.DampingRatioMediumBouncy` ao soltar. |
 | **Feedback Tátil Preciso** | Vibração sutil (`HapticFeedbackType.TextHandleMove`) disparada exclusivamente na transição entre letras. |
 | **Pop-up Folders & Swipe Right** | Arrastar qualquer favorito para a direita desloca o item progressivamente revelando o indicador antes de expandir o pop-up com `scaleIn` + `RenderEffect.createBlurEffect` (Android 12+). |
@@ -79,7 +80,9 @@ O **Minimalist Wave Launcher Pro** substitui a tela inicial do Android por uma e
 
 ## ⚡ Produtividade, Bem-Estar & Integrações Nativas
 
-- **Busca Universal + Calculadora Inline:** Deslize para cima ou toque no *Botão Flutuante* para buscar apps, atalhos dinâmicos (`ShortcutInfo`), contatos, pesquisas na web ou calcular expressões matemáticas instantaneamente (ex.: `25*4` exibe `= 100`).
+- **Busca Universal Inteligente + Calculadora Inline:** Normalização de acentos (`musica` → `Música`), tolerância a erros de digitação (*fuzzy matching*), siglas/abreviações (`wpp`/`wa` → `WhatsApp`, `yt` → `YouTube`), últimos 3 apps buscados, abertura via tecla `Enter` e fechamento automático do teclado ao rolar (`WindowInsets.ime`).
+- **Gestos Globais, Perfil de Trabalho & Biometria:** Duplo toque em área vazia para bloquear a tela preservando biometria (`GLOBAL_ACTION_LOCK_SCREEN`), suporte completo a *Work Profile / Dual Apps* com selo corporativo e proteção de Apps Ocultos via `BiometricPrompt`.
+- **Performance 120Hz & Clima Offline-First:** Pré-carregamento assíncrono de pacotes e ícones favoritos na `Application`, *Baseline Profiles* (`androidx.profileinstaller`), sincronização periódica de clima via `WorkManager` com leitura instantânea em cache e build Release otimizada com R8 (`isMinifyEnabled` + `isShrinkResources`).
 - **Notificações Interativas & Resumo Agendado:** Visualize prévias discretas abaixo de cada app na Home, deslize para dispensar, responda mensagens diretamente (*Inline Reply*) ou agrupe apps barulhentos em entregas programadas (ex.: `12:00` e `19:00`).
 - **Player de Mídia Automático:** Card elegante controlado via `MediaSessionManager` que surge no topo apenas quando há áudio ativo.
 - **Sugestões Contextuais & Pausa de Uso:** Sugere apps de música/podcast ao detectar fones Bluetooth e exibe lembrete consciente opcional (*Usage Breaker*) em apps marcados como distração.

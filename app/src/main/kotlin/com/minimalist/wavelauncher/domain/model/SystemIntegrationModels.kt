@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.app.RemoteInput
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.serialization.Serializable
 
 @Immutable
 data class DirectReplyHandle(
@@ -46,6 +47,7 @@ data class MediaPlaybackState(
 )
 
 @Immutable
+@Serializable
 data class HourlyWeatherPoint(
     val hourLabel: String,
     val temperatureCelsius: Int,
@@ -54,6 +56,7 @@ data class HourlyWeatherPoint(
 )
 
 @Immutable
+@Serializable
 data class DailyWeatherPoint(
     val dayLabel: String,
     val minCelsius: Int,
@@ -63,6 +66,7 @@ data class DailyWeatherPoint(
 )
 
 @Immutable
+@Serializable
 data class WeatherForecast(
     val cityLabel: String,
     val currentTempCelsius: Int,

@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,17 +18,20 @@ import androidx.compose.runtime.getValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.minimalist.wavelauncher.data.system.AppWidgetHostManager
+import com.minimalist.wavelauncher.domain.model.AppItem
 import com.minimalist.wavelauncher.domain.model.AvailableWidgetProvider
 import com.minimalist.wavelauncher.domain.model.WidgetBindTarget
 import com.minimalist.wavelauncher.ui.home.HomeScreen
 import com.minimalist.wavelauncher.ui.home.HomeViewModel
 import com.minimalist.wavelauncher.ui.theme.WaveLauncherTheme
+import com.minimalist.wavelauncher.ui.util.BiometricAuthHelper
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val homeViewModel: HomeViewModel by viewModels()
 
@@ -133,7 +135,7 @@ class MainActivity : ComponentActivity() {
                     onOpenSearch = homeViewModel::openUniversalSearch,
                     onCloseSearch = homeViewModel::closeUniversalSearch,
                     onSearchQueryChange = homeViewModel::onSearchQueryChange,
-                    onLaunchApp = homeViewModel::onLaunchApp,
+                    onLaunchApp = ::handleAppLaunchWithOptionalBiometric,
                     onLaunchShortcut = homeViewModel::onLaunchShortcut,
                     onOpenAppPopup = homeViewModel::openAppPopup,
                     onOpenFolderPopup = homeViewModel::openFolderPopup,
@@ -231,7 +233,22 @@ class MainActivity : ComponentActivity() {
                     onToggleNoisyMuted = homeViewModel::toggleNoisyMuted,
                     onToggleDistraction = homeViewModel::toggleDistraction,
                     onOpenAppInfo = homeViewModel::openAppInfo,
-                    onUninstallApp = homeViewModel::uninstallApp
+                    onUninstallApp = homeViewModel::uninstallApp,
+                    onOpenDisplayAreaEditor = homeViewModel::openDisplayAreaEditor,
+                    onCommitDisplayArea = homeViewModel::commitDisplayAreaBounds,
+                    onOpenClockIslandEditor = homeViewModel::openClockIslandEditor,
+                    onCommitClockIsland = homeViewModel::commitClockIslandOffset,
+                    homeResetEvents = homeViewModel.homeResetEvents,
+                    onDoubleTapEmptyHome = homeViewModel::onDoubleTapEmptyHome,
+                    onDismissLockAccessibilityPrompt = homeViewModel::dismissLockAccessibilityPrompt,
+                    onOpenAccessibilitySettings = ::openAccessibilitySettings,
+                    onClearRecentSearches = homeViewModel::clearRecentSearchApps,
+                    onAuthenticateHiddenApps = { onAuthenticated ->
+                        BiometricAuthHelper.authenticateForHiddenApps(
+                            activity = this@MainActivity,
+                            onAuthenticated = onAuthenticated
+                        )
+                    }
                 )
             }
         }
@@ -254,8 +271,35 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+        setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN) {
             homeViewModel.resetToHomeFavorites()
+        }
+    }
+
+    private fun handleAppLaunchWithOptionalBiometric(
+        app: AppItem,
+        sourceBounds: android.graphics.Rect?,
+        launchOptions: Bundle?
+    ) {
+        val currentSettings = homeViewModel.uiState.value.settings
+        if (app.isHidden && currentSettings.requireBiometricForHiddenApps) {
+            BiometricAuthHelper.authenticateForHiddenApps(
+                activity = this,
+                title = "Abrir ${app.displayName}",
+                subtitle = "Aplicativo oculto protegido por biometria",
+                onAuthenticated = {
+                    homeViewModel.onLaunchApp(app, sourceBounds, launchOptions)
+                }
+            )
+        } else {
+            homeViewModel.onLaunchApp(app, sourceBounds, launchOptions)
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
     }
 

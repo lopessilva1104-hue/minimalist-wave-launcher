@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
+import com.minimalist.wavelauncher.data.local.preferences.LauncherPreferencesDataSource
 import com.minimalist.wavelauncher.data.remote.OpenMeteoApi
 import com.minimalist.wavelauncher.domain.model.CalendarEventItem
 import com.minimalist.wavelauncher.domain.model.GeocodedCity
@@ -14,6 +15,8 @@ import com.minimalist.wavelauncher.domain.model.LauncherSettings
 import com.minimalist.wavelauncher.domain.model.WeatherForecast
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -22,11 +25,32 @@ import javax.inject.Singleton
 @Singleton
 class WeatherAndCalendarManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    private val openMeteoApi: OpenMeteoApi
+    private val openMeteoApi: OpenMeteoApi,
+    private val preferencesDataSource: LauncherPreferencesDataSource
 ) {
+    val cachedWeatherFlow: Flow<WeatherForecast?> = preferencesDataSource.cachedWeatherFlow
+
     suspend fun loadWeather(settings: LauncherSettings): WeatherForecast? = withContext(Dispatchers.IO) {
         val (lat, lon, label) = resolveCoordinates(settings)
-        openMeteoApi.fetchForecast(latitude = lat, longitude = lon, cityLabel = label)
+        val fresh = openMeteoApi.fetchForecast(latitude = lat, longitude = lon, cityLabel = label)
+        if (fresh != null) {
+            preferencesDataSource.saveCachedWeather(fresh)
+            fresh
+        } else {
+            preferencesDataSource.cachedWeatherFlow.first()
+        }
+    }
+
+    suspend fun syncWeatherFromCurrentPreferences(): Boolean = withContext(Dispatchers.IO) {
+        val settings = preferencesDataSource.settingsFlow.first()
+        val (lat, lon, label) = resolveCoordinates(settings)
+        val fresh = openMeteoApi.fetchForecast(latitude = lat, longitude = lon, cityLabel = label)
+        if (fresh != null) {
+            preferencesDataSource.saveCachedWeather(fresh)
+            true
+        } else {
+            false
+        }
     }
 
     suspend fun searchCities(query: String): List<GeocodedCity> =

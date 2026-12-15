@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesomeMotion
+import androidx.compose.material.icons.outlined.WorkOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -300,16 +301,29 @@ fun AppRowItem(
                         },
                         modifier = Modifier.weight(1f, fill = false)
                     ) {
-                        Text(
-                            text = app.displayName,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = (17f * settings.fontScaleFactor).sp,
-                                color = foregroundColor,
-                                shadow = textShadow
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = app.displayName,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = (17f * settings.fontScaleFactor).sp,
+                                    color = foregroundColor,
+                                    shadow = textShadow
+                                )
                             )
-                        )
+                            if (app.isWorkProfile && !showIcon) {
+                                Icon(
+                                    imageVector = Icons.Outlined.WorkOutline,
+                                    contentDescription = "Perfil de Trabalho",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                         if (!subtitleText.isNullOrBlank()) {
                             Text(
                                 text = subtitleText,

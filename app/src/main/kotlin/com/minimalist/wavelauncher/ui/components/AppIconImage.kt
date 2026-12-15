@@ -1,7 +1,15 @@
 package com.minimalist.wavelauncher.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,7 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -46,24 +56,38 @@ fun AppIconImage(
     }
 
     if (customAnycon != null) {
-        AnyconVectorBadge(
-            category = customAnycon,
-            sizeDp = sizeDp,
-            adaptiveShape = settings.adaptiveIconShape,
-            tintColor = vectorTint,
-            modifier = modifier
-        )
+        Box(modifier = modifier) {
+            AnyconVectorBadge(
+                category = customAnycon,
+                sizeDp = sizeDp,
+                adaptiveShape = settings.adaptiveIconShape,
+                tintColor = vectorTint
+            )
+            if (app.isWorkProfile) {
+                WorkProfileCornerBadge(
+                    accentColor = accentColor,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                )
+            }
+        }
         return
     }
 
     if (settings.iconStyleMode == IconStyleMode.ANYCONS && app.customIconKey == null) {
-        AnyconVectorBadge(
-            category = app.category,
-            sizeDp = sizeDp,
-            adaptiveShape = settings.adaptiveIconShape,
-            tintColor = vectorTint,
-            modifier = modifier
-        )
+        Box(modifier = modifier) {
+            AnyconVectorBadge(
+                category = app.category,
+                sizeDp = sizeDp,
+                adaptiveShape = settings.adaptiveIconShape,
+                tintColor = vectorTint
+            )
+            if (app.isWorkProfile) {
+                WorkProfileCornerBadge(
+                    accentColor = accentColor,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                )
+            }
+        }
         return
     }
 
@@ -109,21 +133,51 @@ fun AppIconImage(
     }
 
     val loaded = bitmap
-    if (loaded != null) {
-        Image(
-            bitmap = loaded,
-            contentDescription = app.displayName,
-            contentScale = ContentScale.Fit,
-            colorFilter = monochromeFilter,
-            modifier = modifier.size(sizeDp)
-        )
-    } else {
-        AnyconVectorBadge(
-            category = app.category,
-            sizeDp = sizeDp,
-            adaptiveShape = settings.adaptiveIconShape,
-            tintColor = vectorTint,
-            modifier = modifier
+    Box(modifier = modifier) {
+        if (loaded != null) {
+            Image(
+                bitmap = loaded,
+                contentDescription = app.displayName,
+                contentScale = ContentScale.Fit,
+                colorFilter = monochromeFilter,
+                modifier = Modifier.size(sizeDp)
+            )
+        } else {
+            AnyconVectorBadge(
+                category = app.category,
+                sizeDp = sizeDp,
+                adaptiveShape = settings.adaptiveIconShape,
+                tintColor = vectorTint
+            )
+        }
+        if (app.isWorkProfile) {
+            WorkProfileCornerBadge(
+                accentColor = accentColor,
+                modifier = Modifier.align(Alignment.BottomEnd)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorkProfileCornerBadge(
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(15.dp)
+            .clip(CircleShape)
+            .background(Color(0xEE0B1320))
+            .border(1.dp, accentColor.copy(alpha = 0.8f), CircleShape)
+            .padding(2.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.WorkOutline,
+            contentDescription = "Perfil de Trabalho",
+            tint = accentColor,
+            modifier = Modifier.size(9.dp)
         )
     }
 }

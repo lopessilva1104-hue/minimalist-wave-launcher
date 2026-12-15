@@ -16,27 +16,36 @@ android {
         applicationId = "com.minimalist.wavelauncher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.0-pro"
+        versionCode = 4
+        versionName = "1.2.0-pro"
     }
 
+    val localKeystoreFile = file("wave-release.jks")
+    val hasLocalKeystore = localKeystoreFile.exists()
+
     signingConfigs {
-        create("release") {
-            storeFile = file("wave-release.jks")
-            storePassword = "WaveLauncher2026"
-            keyAlias = "wave_key"
-            keyPassword = "WaveLauncher2026"
-            enableV1Signing = true
-            enableV2Signing = true
-            enableV3Signing = true
+        if (hasLocalKeystore) {
+            create("release") {
+                storeFile = localKeystoreFile
+                storePassword = System.getenv("WAVE_KEYSTORE_PASSWORD") ?: "WaveLauncher2026"
+                keyAlias = System.getenv("WAVE_KEY_ALIAS") ?: "wave_key"
+                keyPassword = System.getenv("WAVE_KEY_PASSWORD") ?: "WaveLauncher2026"
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
-            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = if (hasLocalKeystore) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -94,10 +103,17 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
-    // Hilt DI
+    // Hilt DI & Hilt WorkManager
     implementation(libs.hilt.android)
     implementation(libs.hilt.navigation.compose)
+    implementation(libs.androidx.hilt.work)
     ksp(libs.hilt.compiler)
+    ksp(libs.androidx.hilt.compiler)
+
+    // Biometric Authentication, WorkManager & Baseline ProfileInstaller
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.profileinstaller)
 
     // Room Database
     implementation(libs.room.runtime)

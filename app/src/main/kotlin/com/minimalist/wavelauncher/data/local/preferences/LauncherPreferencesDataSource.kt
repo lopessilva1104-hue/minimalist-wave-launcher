@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.minimalist.wavelauncher.domain.model.LauncherSettings
+import com.minimalist.wavelauncher.domain.model.WeatherForecast
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -32,6 +33,7 @@ class LauncherPreferencesDataSource @Inject constructor(
     }
 
     private val settingsKey = stringPreferencesKey("launcher_settings_v1")
+    private val cachedWeatherKey = stringPreferencesKey("cached_weather_forecast_v1")
 
     val settingsFlow: Flow<LauncherSettings> = context.waveDataStore.data
         .catch { exception ->
@@ -64,6 +66,29 @@ class LauncherPreferencesDataSource @Inject constructor(
     suspend fun replace(newSettings: LauncherSettings) {
         context.waveDataStore.edit { prefs ->
             prefs[settingsKey] = json.encodeToString(LauncherSettings.serializer(), newSettings)
+        }
+    }
+
+    val cachedWeatherFlow: Flow<WeatherForecast?> = context.waveDataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .map { prefs ->
+            val raw = prefs[cachedWeatherKey]
+            if (raw.isNullOrBlank()) {
+                null
+            } else {
+                runCatching { json.decodeFromString(WeatherForecast.serializer(), raw) }.getOrNull()
+            }
+        }
+
+    suspend fun saveCachedWeather(forecast: WeatherForecast) {
+        context.waveDataStore.edit { prefs ->
+            prefs[cachedWeatherKey] = json.encodeToString(WeatherForecast.serializer(), forecast)
         }
     }
 }

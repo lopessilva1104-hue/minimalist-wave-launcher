@@ -1,6 +1,7 @@
 package com.minimalist.wavelauncher.domain.usecase
 
 import androidx.compose.runtime.Immutable
+import com.minimalist.wavelauncher.domain.model.AppItem
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -18,6 +19,56 @@ object WavePhysicsCalculator {
         add("★")
         for (c in 'A'..'Z') add(c.toString())
         add("#")
+    }
+
+    /**
+     * Dynamically builds the sidebar symbol list (`★` + active `A..Z` + conditional `#`).
+     * - When [hideEmptyLetters] is true, only letters with at least one visible app are included.
+     * - `#` is only included if at least one visible app starts with a digit or symbol.
+     */
+    fun buildActiveSymbols(
+        visibleApps: List<AppItem>,
+        hideEmptyLetters: Boolean
+    ): List<String> {
+        val present = HashSet<String>(32)
+        for (i in visibleApps.indices) {
+            present.add(visibleApps[i].sectionLetter)
+        }
+        return buildList(28) {
+            add("★")
+            for (c in 'A'..'Z') {
+                val letter = c.toString()
+                if (!hideEmptyLetters || present.contains(letter)) {
+                    add(letter)
+                }
+            }
+            if (present.contains("#")) {
+                add("#")
+            }
+        }
+    }
+
+    /**
+     * Zero-allocation batch population into a caller-owned primitive [FloatArray] so drag frames
+     * never allocate Lists, Boxes, Dp, or Color objects.
+     */
+    fun fillWaveFactors(
+        outFactors: FloatArray,
+        count: Int,
+        touchFraction: Float,
+        waveProgress: Float,
+        waveRadiusInItems: Float = 4.8f
+    ) {
+        val safeCount = count.coerceAtMost(outFactors.size)
+        for (i in 0 until safeCount) {
+            outFactors[i] = computeItemWaveFactor(
+                index = i,
+                count = count,
+                touchFraction = touchFraction,
+                waveProgress = waveProgress,
+                waveRadiusInItems = waveRadiusInItems
+            )
+        }
     }
 
     @Immutable

@@ -29,11 +29,17 @@ jobs:
       - name: Remove machine-specific org.gradle.java.home for CI
         run: sed -i '/^org\.gradle\.java\.home=/d' gradle.properties
 
-      - name: Run Unit Tests & Assemble Debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --console=plain
+      - name: Run Unit Tests, Assemble Debug & R8 Minified Release APKs
+        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --console=plain
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Minimalist-Wave-Launcher-Debug-APK
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Upload Release (R8 Minified) APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Minimalist-Wave-Launcher-Release-APK
+          path: app/build/outputs/apk/release/*.apk

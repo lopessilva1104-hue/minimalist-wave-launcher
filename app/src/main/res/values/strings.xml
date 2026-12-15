@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">Wave Launcher</string>
     <string name="notification_listener_label">Wave Launcher — Notificações e Mídia</string>
+    <string name="lock_accessibility_label">Wave Launcher — Bloqueio por Duplo Toque</string>
+    <string name="lock_accessibility_description">Permite bloquear a tela ao dar dois toques em uma área vazia da tela inicial do Wave Launcher, preservando o desbloqueio por impressão digital e reconhecimento facial. Este serviço não lê nenhum conteúdo da tela.</string>
 </resources>

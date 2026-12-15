@@ -24,6 +24,7 @@ import com.minimalist.wavelauncher.domain.model.AvailableWidgetProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -83,25 +84,27 @@ class AppWidgetHostManager @Inject constructor(
 
     private val appWidgetManager: AppWidgetManager = AppWidgetManager.getInstance(appContext)
     private val appWidgetHost = LauncherAppWidgetHost(appContext, HOST_ID)
-    private var isListening = false
+    private val isListening = AtomicBoolean(false)
 
     private val previewCache = LruCache<String, ImageBitmap>(48)
     private val pkgIconCache = LruCache<String, ImageBitmap>(64)
 
+    @Synchronized
     fun startListening() {
-        if (!isListening) {
+        if (isListening.compareAndSet(false, true)) {
             runCatching {
                 appWidgetHost.startListening()
-                isListening = true
+            }.onFailure {
+                isListening.set(false)
             }
         }
     }
 
+    @Synchronized
     fun stopListening() {
-        if (isListening) {
+        if (isListening.compareAndSet(true, false)) {
             runCatching {
                 appWidgetHost.stopListening()
-                isListening = false
             }
         }
     }

@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
@@ -50,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -60,6 +64,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -73,6 +78,7 @@ import com.minimalist.wavelauncher.ui.components.AppRowItem
 @Composable
 fun UniversalSearchOverlay(
     searchState: UniversalSearchState,
+    recentSearchedApps: List<AppItem> = emptyList(),
     recentOrSuggestedApps: List<AppItem>,
     settings: LauncherSettings,
     getCachedIcon: (AppItem, LauncherSettings) -> ImageBitmap?,
@@ -82,6 +88,7 @@ fun UniversalSearchOverlay(
     onLaunchAppWithBounds: ((AppItem, Rect?, Bundle?) -> Unit)? = null,
     onLongPressApp: (AppItem) -> Unit,
     onLaunchShortcut: (AppShortcutItem) -> Unit,
+    onClearRecentSearches: () -> Unit = {},
     onOpenLauncherSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
@@ -89,16 +96,44 @@ fun UniversalSearchOverlay(
 
     val context = LocalContext.current
     val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val listState = rememberLazyListState()
 
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+    // Auto-open keyboard if enabled in settings
+    LaunchedEffect(settings.autoFocusSearchKeyboard) {
+        if (settings.autoFocusSearchKeyboard) {
+            runCatching {
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            }
+        }
+    }
+
+    // Automatically close virtual keyboard when user starts scrolling results (Phase 3.3)
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            keyboardController?.hide()
+        }
+    }
+
+    fun handleImeSubmit() {
+        val topApp = searchState.matchingApps.firstOrNull()
+        if (settings.searchEnterLaunchFirst && topApp != null) {
+            keyboardController?.hide()
+            onLaunchApp(topApp)
+        } else if (searchState.query.isNotBlank()) {
+            keyboardController?.hide()
+            openWebSearch(context, searchState.query)
+            onDismiss()
+        }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE80A101A))
+            .background(Color(0xEA0A101A))
             .statusBarsPadding()
+            .navigationBarsPadding()
             .imePadding()
     ) {
         Column(
@@ -112,7 +147,7 @@ fun UniversalSearchOverlay(
                 singleLine = true,
                 placeholder = {
                     Text(
-                        text = "Apps, atalhos, contatos ou cálculo (ex: 25*4)…",
+                        text = "Apps, siglas (wpp, yt), contatos ou 25*4…",
                         color = Color.White.copy(alpha = 0.55f)
                     )
                 },
@@ -127,6 +162,7 @@ fun UniversalSearchOverlay(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (onOpenLauncherSettings != null) {
                             IconButton(onClick = {
+                                keyboardController?.hide()
                                 onDismiss()
                                 onOpenLauncherSettings()
                             }) {
@@ -141,6 +177,7 @@ fun UniversalSearchOverlay(
                             if (searchState.query.isNotEmpty()) {
                                 onQueryChange("")
                             } else {
+                                keyboardController?.hide()
                                 onDismiss()
                             }
                         }) {
@@ -152,17 +189,11 @@ fun UniversalSearchOverlay(
                         }
                     }
                 },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(
-                    onGo = {
-                        val topApp = searchState.matchingApps.firstOrNull()
-                        if (topApp != null) {
-                            onLaunchApp(topApp)
-                        } else if (searchState.query.isNotBlank()) {
-                            openWebSearch(context, searchState.query)
-                            onDismiss()
-                        }
-                    }
+                    onSearch = { handleImeSubmit() },
+                    onGo = { handleImeSubmit() },
+                    onDone = { handleImeSubmit() }
                 ),
                 shape = RoundedCornerShape(28.dp),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -178,11 +209,14 @@ fun UniversalSearchOverlay(
                     .focusRequester(focusRequester)
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 28.dp),
+                state = listState,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 // 1. Inline Calculator Result Card
@@ -238,39 +272,103 @@ fun UniversalSearchOverlay(
                     }
                 }
 
-                // 2. Empty query -> quick access apps
+                // 2. Empty query -> Last 3 searched apps + Quick access apps
                 if (searchState.query.isBlank()) {
-                    item(key = "suggested_header") {
-                        SectionLabel("Acesso rápido")
+                    if (recentSearchedApps.isNotEmpty()) {
+                        item(key = "recent_searched_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.History,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.55f),
+                                        modifier = Modifier.padding(end = 6.dp)
+                                    )
+                                    Text(
+                                        text = "ÚLTIMOS BUSCADOS",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.55f)
+                                    )
+                                }
+                                TextButton(onClick = onClearRecentSearches) {
+                                    Text(
+                                        text = "Limpar",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                        itemsIndexed(
+                            items = recentSearchedApps.take(3),
+                            key = { _, it -> "recent_${it.componentKey}_${it.userSerial}" }
+                        ) { index, app ->
+                            AppRowItem(
+                                app = app,
+                                settings = settings,
+                                foregroundColor = Color.White,
+                                staggerIndex = index,
+                                getCachedIcon = getCachedIcon,
+                                loadIconAsync = loadIconAsync,
+                                onClick = { onLaunchApp(app) },
+                                onClickWithBounds = if (onLaunchAppWithBounds != null) {
+                                    { rect, opts -> onLaunchAppWithBounds(app, rect, opts) }
+                                } else null,
+                                onLongClick = { onLongPressApp(app) },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
                     }
-                    itemsIndexed(
-                        items = recentOrSuggestedApps.take(8),
-                        key = { _, it -> "quick_${it.componentKey}" }
-                    ) { index, app ->
-                        AppRowItem(
-                            app = app,
-                            settings = settings,
-                            foregroundColor = Color.White,
-                            staggerIndex = index,
-                            getCachedIcon = getCachedIcon,
-                            loadIconAsync = loadIconAsync,
-                            onClick = { onLaunchApp(app) },
-                            onClickWithBounds = if (onLaunchAppWithBounds != null) {
-                                { rect, opts -> onLaunchAppWithBounds(app, rect, opts) }
-                            } else null,
-                            onLongClick = { onLongPressApp(app) },
-                            modifier = Modifier.animateItem()
-                        )
+
+                    val recentKeys = recentSearchedApps.take(3).mapTo(HashSet()) { it.componentKey }
+                    val filteredSuggested = recentOrSuggestedApps
+                        .filterNot { it.componentKey in recentKeys }
+                        .take(8)
+
+                    if (filteredSuggested.isNotEmpty()) {
+                        item(key = "suggested_header") {
+                            SectionLabel("Acesso rápido")
+                        }
+                        itemsIndexed(
+                            items = filteredSuggested,
+                            key = { _, it -> "quick_${it.componentKey}_${it.userSerial}" }
+                        ) { index, app ->
+                            AppRowItem(
+                                app = app,
+                                settings = settings,
+                                foregroundColor = Color.White,
+                                staggerIndex = index,
+                                getCachedIcon = getCachedIcon,
+                                loadIconAsync = loadIconAsync,
+                                onClick = { onLaunchApp(app) },
+                                onClickWithBounds = if (onLaunchAppWithBounds != null) {
+                                    { rect, opts -> onLaunchAppWithBounds(app, rect, opts) }
+                                } else null,
+                                onLongClick = { onLongPressApp(app) },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
                     }
                 } else {
                     // 3. Matching Installed Apps
                     if (searchState.matchingApps.isNotEmpty()) {
                         item(key = "apps_header") {
-                            SectionLabel("Aplicativos")
+                            val topHint = if (settings.searchEnterLaunchFirst) {
+                                "Aplicativos (Enter abre o 1º)"
+                            } else {
+                                "Aplicativos"
+                            }
+                            SectionLabel(topHint)
                         }
                         itemsIndexed(
                             items = searchState.matchingApps,
-                            key = { _, it -> "app_${it.componentKey}" }
+                            key = { _, it -> "app_${it.componentKey}_${it.userSerial}" }
                         ) { index, app ->
                             AppRowItem(
                                 app = app,
@@ -296,7 +394,7 @@ fun UniversalSearchOverlay(
                         }
                         items(
                             items = searchState.matchingShortcuts,
-                            key = { "sc_${it.packageName}_${it.id}" }
+                            key = { "sc_${it.packageName}_${it.id}_${it.userSerial}" }
                         ) { sc ->
                             Row(
                                 modifier = Modifier

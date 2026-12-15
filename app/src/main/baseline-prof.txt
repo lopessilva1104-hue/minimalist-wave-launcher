@@ -1,0 +1,16 @@
+# Baseline Profile Rules for Minimalist Wave Launcher Pro (Startup & 120Hz Home/Wave Scrollbar)
+HSPLcom/minimalist/wavelauncher/WaveLauncherApp;->**(**)**
+HSPLcom/minimalist/wavelauncher/MainActivity;->**(**)**
+HSPLcom/minimalist/wavelauncher/ui/home/HomeScreenKt;->**(**)**
+HSPLcom/minimalist/wavelauncher/ui/home/HomeViewModel;->**(**)**
+HSPLcom/minimalist/wavelauncher/ui/home/HomeUiState;->**(**)**
+HSPLcom/minimalist/wavelauncher/ui/components/AlphabetWaveScrollbarKt;->**(**)**
+HSPLcom/minimalist/wavelauncher/ui/components/AppRowItemKt;->**(**)**
+HSPLcom/minimalist/wavelauncher/ui/components/AppIconImageKt;->**(**)**
+HSPLcom/minimalist/wavelauncher/ui/components/ProClockHeaderKt;->**(**)**
+HSPLcom/minimalist/wavelauncher/domain/usecase/WavePhysicsCalculator;->**(**)**
+HSPLcom/minimalist/wavelauncher/domain/usecase/UniversalSearchUseCase;->**(**)**
+HSPLcom/minimalist/wavelauncher/data/system/AppCatalogManager;->**(**)**
+HSPLcom/minimalist/wavelauncher/data/repository/AppRepositoryImpl;->**(**)**
+Landroidx/compose/foundation/lazy/**;
+Landroidx/compose/animation/core/**;
