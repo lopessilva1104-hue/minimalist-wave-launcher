@@ -565,12 +565,17 @@ private fun EdgePillHandle(
 
 /**
  * Interactive overlay for dragging the Clock/Weather Island freely over the Home screen.
- * Persists coordinates only on drag release or Save.
+ * Clamps offsets dynamically using the actual measured Island dimensions (`onSizeChanged`)
+ * and persists coordinates only on drag release or Save.
  */
 @Composable
 fun ClockIslandDragOverlay(
     initialOffsetXDp: Float,
     initialOffsetYDp: Float,
+    minOffsetXDp: Float = -24f,
+    maxOffsetXDp: Float = 180f,
+    minOffsetYDp: Float = -120f,
+    maxOffsetYDp: Float = 360f,
     accentColor: Color,
     onOffsetChangedLive: (Float, Float) -> Unit,
     onCommitToStore: (Float, Float) -> Unit,
@@ -580,28 +585,36 @@ fun ClockIslandDragOverlay(
         onSaveAndClose(initialOffsetXDp, initialOffsetYDp)
     }
 
+    val safeMinX = minOf(minOffsetXDp, maxOffsetXDp)
+    val safeMaxX = maxOf(minOffsetXDp, maxOffsetXDp)
+    val safeMinY = minOf(minOffsetYDp, maxOffsetYDp)
+    val safeMaxY = maxOf(minOffsetYDp, maxOffsetYDp)
+
     val density = LocalDensity.current
-    var offsetX by remember { mutableFloatStateOf(initialOffsetXDp) }
-    var offsetY by remember { mutableFloatStateOf(initialOffsetYDp) }
+    var offsetX by remember(safeMinX, safeMaxX) {
+        mutableFloatStateOf(initialOffsetXDp.coerceIn(safeMinX, safeMaxX))
+    }
+    var offsetY by remember(safeMinY, safeMaxY) {
+        mutableFloatStateOf(initialOffsetYDp.coerceIn(safeMinY, safeMaxY))
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.22f))
-            .pointerInput(Unit) {
+            .pointerInput(safeMinX, safeMaxX, safeMinY, safeMaxY) {
                 detectDragGestures(
                     onDragEnd = { onCommitToStore(offsetX, offsetY) },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val dxDp = with(density) { dragAmount.x.toDp().value }
                         val dyDp = with(density) { dragAmount.y.toDp().value }
-                        offsetX = (offsetX + dxDp).coerceIn(-120f, 160f)
-                        offsetY = (offsetY + dyDp).coerceIn(-40f, 340f)
+                        offsetX = (offsetX + dxDp).coerceIn(safeMinX, safeMaxX)
+                        offsetY = (offsetY + dyDp).coerceIn(safeMinY, safeMaxY)
                         onOffsetChangedLive(offsetX, offsetY)
                     }
                 )
             }
-            .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         Card(

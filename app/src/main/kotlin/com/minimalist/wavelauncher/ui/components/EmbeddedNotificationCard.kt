@@ -67,7 +67,7 @@ fun EmbeddedNotificationCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = startIndentDp.dp, top = 4.dp, end = 8.dp)
+            .padding(start = startIndentDp.dp, top = 2.dp, end = 8.dp)
             .offset { IntOffset(swipeOffsetX.roundToInt(), 0) }
             .pointerInput(notification.key) {
                 detectHorizontalDragGestures(
@@ -85,9 +85,9 @@ fun EmbeddedNotificationCard(
                 )
             }
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = if (expanded) 0.14f else 0.08f))
+            .background(if (expanded) Color(0xCC101824) else Color.Transparent)
             .clickable { expanded = !expanded }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = if (expanded) 12.dp else 0.dp, vertical = if (expanded) 8.dp else 2.dp)
     ) {
         val compactLine = buildString {
             if (notification.title.isNotBlank()) {
@@ -105,8 +105,10 @@ fun EmbeddedNotificationCard(
                 text = compactLine,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                color = foregroundColor.copy(alpha = 0.88f)
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    shadow = CrispWallpaperShadow
+                ),
+                color = foregroundColor.copy(alpha = 0.86f)
             )
         } else {
             Row(

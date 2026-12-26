@@ -102,3 +102,35 @@ data class CalendarEventItem(
     val location: String?,
     val calendarColor: Int
 )
+
+@Immutable
+data class ClockState(
+    val hour24: Int = 8,
+    val minute: Int = 15,
+    val hourFormatted: String = "08",
+    val minuteFormatted: String = "15",
+    val timeFormatted: String = "08:15",
+    val dateFormatted: String = "",
+    val epochMinuteKey: Long = 0L
+)
+
+enum class IslandNetworkKind {
+    WIFI,
+    CELLULAR,
+    OTHER_ONLINE,
+    AIRPLANE_MODE,
+    OFFLINE
+}
+
+@Immutable
+data class SystemStatusState(
+    val batteryPercent: Int = 100,
+    val isCharging: Boolean = false,
+    val isLowBattery: Boolean = false,
+    val networkKind: IslandNetworkKind = IslandNetworkKind.OFFLINE,
+    val networkLabel: String = "Sem conexão",
+    val mobileSignalLevel: Int = 0, // 0..4 bars
+    val mobileTypeLabel: String = "",
+    val hasCellularHardware: Boolean = true,
+    val hasPhoneStatePermission: Boolean = false
+)

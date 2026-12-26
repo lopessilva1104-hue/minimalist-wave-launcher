@@ -16,8 +16,8 @@ android {
         applicationId = "com.minimalist.wavelauncher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.2.0-pro"
+        versionCode = 5
+        versionName = "1.3.0-pro"
     }
 
     val localKeystoreFile = file("wave-release.jks")

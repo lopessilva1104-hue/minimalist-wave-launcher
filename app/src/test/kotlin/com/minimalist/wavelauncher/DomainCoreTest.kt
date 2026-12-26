@@ -2,6 +2,8 @@ package com.minimalist.wavelauncher
 
 import com.minimalist.wavelauncher.data.local.db.AppMetadataEntity
 import com.minimalist.wavelauncher.data.remote.OpenMeteoApi
+import com.minimalist.wavelauncher.data.system.ClockMonitor
+import com.minimalist.wavelauncher.data.system.SystemStatusMonitor
 import com.minimalist.wavelauncher.data.system.WaveLauncherBackupPayload
 import com.minimalist.wavelauncher.domain.model.AppItem
 import com.minimalist.wavelauncher.domain.model.BuiltInWidgetType
@@ -20,6 +22,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class DomainCoreTest {
 
@@ -84,7 +88,7 @@ class DomainCoreTest {
     }
 
     @Test
-    fun `dynamic alphabet symbols omit empty letters and conditional hash`() {
+    fun `dynamic alphabet symbols omit empty letters and follow star hash A-Z dot structure`() {
         val visibleApps = listOf(
             sampleApp("com.audio", "Áudio"), // NFD -> A
             sampleApp("com.spotify", "Spotify"), // S
@@ -95,7 +99,7 @@ class DomainCoreTest {
             visibleApps = visibleApps,
             hideEmptyLetters = true
         )
-        assertEquals(listOf("★", "A", "M", "S"), dynamicSymbols)
+        assertEquals(listOf("☆", "A", "M", "S", "•"), dynamicSymbols)
         assertFalse(dynamicSymbols.contains("#"))
         assertFalse(dynamicSymbols.contains("W"))
 
@@ -104,7 +108,7 @@ class DomainCoreTest {
             visibleApps = withNumeric,
             hideEmptyLetters = true
         )
-        assertEquals(listOf("★", "A", "M", "S", "#"), symbolsWithHash)
+        assertEquals(listOf("☆", "#", "A", "M", "S", "•"), symbolsWithHash)
     }
 
     @Test
@@ -188,6 +192,47 @@ class DomainCoreTest {
         val decodedWeather = json.decodeFromString(WeatherForecast.serializer(), weatherJson)
         assertEquals(25, decodedWeather.currentTempCelsius)
         assertEquals("Céu limpo", decodedWeather.conditionDescription)
+    }
+
+    @Test
+    fun `offline clock state formats deterministic hours minutes and date without network`() {
+        val sampleInstant = ZonedDateTime.of(2026, 12, 26, 8, 5, 30, 0, ZoneId.of("America/Sao_Paulo"))
+        val state = ClockMonitor.computeCurrentClockState(sampleInstant)
+        assertEquals(8, state.hour24)
+        assertEquals(5, state.minute)
+        assertEquals("08", state.hourFormatted)
+        assertEquals("05", state.minuteFormatted)
+        assertEquals("08:05", state.timeFormatted)
+        assertTrue(state.dateFormatted.isNotBlank())
+    }
+
+    @Test
+    fun `island marker scales status bar flag and telephony mapping serialize cleanly`() {
+        assertEquals("5G", SystemStatusMonitor.mapTelephonyNetworkType(android.telephony.TelephonyManager.NETWORK_TYPE_NR))
+        assertEquals("4G", SystemStatusMonitor.mapTelephonyNetworkType(android.telephony.TelephonyManager.NETWORK_TYPE_LTE))
+
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val settings = LauncherSettings(
+            hideStatusBarOnHome = true,
+            showBatteryInIsland = true,
+            showNetworkInIsland = true,
+            showMobileSignalInIsland = true,
+            clockSizeScale = 1.35f,
+            dateSizeScale = 1.15f,
+            weatherSizeScale = 1.10f,
+            batterySizeScale = 1.25f,
+            networkSizeScale = 1.20f,
+            mobileSignalSizeScale = 1.30f
+        )
+        val raw = json.encodeToString(LauncherSettings.serializer(), settings)
+        val decoded = json.decodeFromString(LauncherSettings.serializer(), raw)
+        assertTrue(decoded.hideStatusBarOnHome)
+        assertTrue(decoded.showBatteryInIsland)
+        assertTrue(decoded.showNetworkInIsland)
+        assertTrue(decoded.showMobileSignalInIsland)
+        assertEquals(1.35f, decoded.clockSizeScale, 0.001f)
+        assertEquals(1.25f, decoded.batterySizeScale, 0.001f)
+        assertEquals(1.30f, decoded.mobileSignalSizeScale, 0.001f)
     }
 
     @Test

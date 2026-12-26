@@ -3,11 +3,15 @@ package com.minimalist.wavelauncher.data.local.preferences
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.minimalist.wavelauncher.domain.model.ClockStyle
 import com.minimalist.wavelauncher.domain.model.LauncherSettings
+import com.minimalist.wavelauncher.domain.model.SidebarVisibilityMode
+import com.minimalist.wavelauncher.domain.model.ThemePreset
 import com.minimalist.wavelauncher.domain.model.WeatherForecast
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +38,7 @@ class LauncherPreferencesDataSource @Inject constructor(
 
     private val settingsKey = stringPreferencesKey("launcher_settings_v1")
     private val cachedWeatherKey = stringPreferencesKey("cached_weather_forecast_v1")
+    private val cardlessV2MigratedKey = booleanPreferencesKey("cardless_v2_migrated")
 
     val settingsFlow: Flow<LauncherSettings> = context.waveDataStore.data
         .catch { exception ->
@@ -45,21 +50,58 @@ class LauncherPreferencesDataSource @Inject constructor(
         }
         .map { prefs ->
             val raw = prefs[settingsKey]
+            val migratedFlag = prefs[cardlessV2MigratedKey] ?: false
             if (raw.isNullOrBlank()) {
                 LauncherSettings()
             } else {
-                runCatching { json.decodeFromString<LauncherSettings>(raw) }
+                val decoded = runCatching { json.decodeFromString<LauncherSettings>(raw) }
                     .getOrDefault(LauncherSettings())
+                if (!migratedFlag && !raw.contains("\"cardlessRedesignMigrated\"")) {
+                    applyCardlessErgonomicUpgrade(decoded)
+                } else {
+                    decoded
+                }
             }
         }
 
+    private fun applyCardlessErgonomicUpgrade(old: LauncherSettings): LauncherSettings {
+        val upgradeClock = if (old.clockStyle == ClockStyle.MINIMALIST) ClockStyle.SPLIT_BASELINE else old.clockStyle
+        val upgradeScrim = if (old.themePreset == ThemePreset.MATERIAL_YOU && old.autoWallpaperContrast) {
+            0.08f
+        } else {
+            old.wallpaperScrimAlpha
+        }
+        return old.copy(
+            clockStyle = upgradeClock,
+            sidebarVisibilityMode = SidebarVisibilityMode.HIDE_ON_HOME,
+            autoWallpaperContrast = if (old.themePreset == ThemePreset.MATERIAL_YOU) false else old.autoWallpaperContrast,
+            wallpaperScrimAlpha = upgradeScrim,
+            iconSizeDp = if (old.iconSizeDp == 40) 44 else old.iconSizeDp,
+            itemVerticalSpacingDp = if (old.itemVerticalSpacingDp <= 4) 8 else old.itemVerticalSpacingDp,
+            enableTextShadow = true,
+            cardlessMediaPlayer = true,
+            cardlessRedesignMigrated = true
+        )
+    }
+
     suspend fun update(transform: (LauncherSettings) -> LauncherSettings) {
         context.waveDataStore.edit { prefs ->
-            val current = prefs[settingsKey]?.let {
-                runCatching { json.decodeFromString<LauncherSettings>(it) }.getOrNull()
-            } ?: LauncherSettings()
-            val updated = transform(current)
+            val raw = prefs[settingsKey]
+            val migratedFlag = prefs[cardlessV2MigratedKey] ?: false
+            val base = if (raw.isNullOrBlank()) {
+                LauncherSettings()
+            } else {
+                val dec = runCatching { json.decodeFromString<LauncherSettings>(raw) }.getOrNull()
+                    ?: LauncherSettings()
+                if (!migratedFlag && !raw.contains("\"cardlessRedesignMigrated\"")) {
+                    applyCardlessErgonomicUpgrade(dec)
+                } else {
+                    dec
+                }
+            }
+            val updated = transform(base).copy(cardlessRedesignMigrated = true)
             prefs[settingsKey] = json.encodeToString(LauncherSettings.serializer(), updated)
+            prefs[cardlessV2MigratedKey] = true
         }
     }
 

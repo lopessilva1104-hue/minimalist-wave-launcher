@@ -50,11 +50,7 @@ fun ContextualSuggestionsCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(visualSpec.cardBackgroundColor)
-            .border(1.dp, visualSpec.cardBorderColor, RoundedCornerShape(18.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(vertical = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
@@ -66,8 +62,8 @@ fun ContextualSuggestionsCard(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = suggestions.reasonLabel,
-                style = MaterialTheme.typography.labelLarge,
-                color = fg.copy(alpha = 0.88f)
+                style = MaterialTheme.typography.labelLarge.copy(shadow = CrispWallpaperShadow),
+                color = fg.copy(alpha = 0.90f)
             )
         }
 

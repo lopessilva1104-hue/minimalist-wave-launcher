@@ -12,6 +12,20 @@ enum class ScrollbarSide {
 }
 
 @Serializable
+enum class SidebarVisibilityMode {
+    HIDE_ON_HOME,
+    ALWAYS_VISIBLE,
+    ALWAYS_HIDDEN
+}
+
+@Serializable
+enum class SidebarTouchZoneWidth(val widthDp: Int) {
+    NARROW(28),
+    STANDARD(40),
+    WIDE(54)
+}
+
+@Serializable
 enum class ThemeMode {
     AUTO,
     DARK,
@@ -54,6 +68,7 @@ enum class AnimationSpeed {
 
 @Serializable
 enum class ClockStyle {
+    SPLIT_BASELINE,
     MINIMALIST,
     EDITORIAL_BOLD,
     STACKED,
@@ -130,26 +145,44 @@ data class LauncherSettings(
     val customAccentArgb: Long? = null,
     val textColorMode: TextColorMode = TextColorMode.AUTO_WALLPAPER,
     val customTextArgb: Long? = null,
-    val autoWallpaperContrast: Boolean = true,
-    val wallpaperScrimAlpha: Float = 0.26f,
+    val autoWallpaperContrast: Boolean = false,
+    val wallpaperScrimAlpha: Float = 0.08f,
+    val azListScrimAlpha: Float = 0.35f,
     val blurBackgroundOnOverlays: Boolean = true,
     val enableTextShadow: Boolean = true,
+    val cardlessMediaPlayer: Boolean = true,
     val scrollbarSide: ScrollbarSide = ScrollbarSide.RIGHT,
+    val sidebarVisibilityMode: SidebarVisibilityMode = SidebarVisibilityMode.HIDE_ON_HOME,
+    val sidebarHeightFraction: Float = 0.52f,
+    val sidebarVerticalBias: Float = 0.80f,
+    val sidebarFontSizeSp: Float = 12.5f,
+    val sidebarTouchZoneWidth: SidebarTouchZoneWidth = SidebarTouchZoneWidth.STANDARD,
     val showWaveBubble: Boolean = true,
     val animationSpeed: AnimationSpeed = AnimationSpeed.NORMAL,
     val hideStatusBar: Boolean = false,
+    val hideStatusBarOnHome: Boolean = false,
     val hideNavigationBar: Boolean = false,
-    val favoritesVerticalBias: Float = 0.38f,
-    val itemVerticalSpacingDp: Int = 4,
+    val favoritesVerticalBias: Float = 0.24f,
+    val itemVerticalSpacingDp: Int = 8,
     val itemAlignment: HomeAlignment = HomeAlignment.START,
-    val clockStyle: ClockStyle = ClockStyle.MINIMALIST,
+    val clockStyle: ClockStyle = ClockStyle.SPLIT_BASELINE,
     val clockScale: Float = 1.0f,
+    val clockSizeScale: Float = 1.0f,
+    val dateSizeScale: Float = 1.0f,
+    val weatherSizeScale: Float = 1.0f,
+    val batterySizeScale: Float = 1.0f,
+    val networkSizeScale: Float = 1.0f,
+    val mobileSignalSizeScale: Float = 1.0f,
     val showClockWidget: Boolean = true,
+    val showDateInHeader: Boolean = true,
     val showWeatherInHeader: Boolean = true,
     val showCalendarInHeader: Boolean = true,
+    val showBatteryInIsland: Boolean = false,
+    val showNetworkInIsland: Boolean = false,
+    val showMobileSignalInIsland: Boolean = false,
     val iconStyleMode: IconStyleMode = IconStyleMode.SYSTEM,
     val selectedIconPackPackage: String? = null,
-    val iconSizeDp: Int = 40,
+    val iconSizeDp: Int = 44,
     val adaptiveIconShape: AdaptiveIconShape = AdaptiveIconShape.SQUIRCLE,
     val hideAppLabels: Boolean = false,
     val monochromeIcons: Boolean = false,
@@ -190,7 +223,8 @@ data class LauncherSettings(
     val autoFocusSearchKeyboard: Boolean = true,
     val searchEnterLaunchFirst: Boolean = true,
     val recentSearchedAppKeys: List<String> = emptyList(),
-    val requireBiometricForHiddenApps: Boolean = false
+    val requireBiometricForHiddenApps: Boolean = false,
+    val cardlessRedesignMigrated: Boolean = true
 )
 
 object DisplayAreaConstraints {

@@ -33,8 +33,9 @@ O **Minimalist Wave Launcher Pro** substitui a tela inicial do Android por uma e
 
 | Recurso | Detalhes Técnicos |
 | :--- | :--- |
-| **Alphabet Wave Scrollbar Dinâmica** | Oculta automaticamente letras sem aplicativos (`hideEmptyLetters`), normaliza acentos (`Normalizer.Form.NFD`), exibe `#` apenas quando necessário e usa `FloatArray` primitivo sem alocações na fase de desenho (`Modifier.graphicsLayer`). |
-| **Ajuste Ao Vivo da Área de Exibição & Ilha** | Editor interativo direto sobre a Home com moldura tracejada e 4 alças arrastáveis (Topo, Base, Esquerda, Direita), sincronização opcional da barra lateral e reposicionamento livre da Ilha de Relógio/Clima. |
+| **Alphabet Wave Scrollbar Auto-Ocultável & Ergonômica** | Invisível em repouso na Home (`alpha = 0f`) com zona de toque sempre ativa na borda, proporção compacta na metade inferior (`☆ · # · A–Z · •`), ocultação de letras vazias e `FloatArray` zero-allocation a 120Hz. |
+| **Ilha Modular Offline-First & Estética Cardless** | Relógio padrão *Split Baseline* (`08 15`) 100% preciso via broadcasts nativos (`ACTION_TIME_TICK`), ocultação estável da barra de status na Home, player de mídia transparente e marcadores independentes redimensionáveis (Relógio, Data, Clima, Bateria, Rede e Barras Vetoriais 5G/4G). |
+| **Ajuste Ao Vivo da Área de Exibição & Ilha** | Editor interativo direto sobre a Home com moldura tracejada e 4 alças arrastáveis (Topo, Base, Esquerda, Direita), sincronização opcional da barra lateral e reposicionamento livre da Ilha com clamping dinâmico. |
 | **Bolha Flutuante & Spring Back** | Indicador lateral acompanha o eixo `Y` com física de mola e retorna com `Spring.DampingRatioMediumBouncy` ao soltar. |
 | **Feedback Tátil Preciso** | Vibração sutil (`HapticFeedbackType.TextHandleMove`) disparada exclusivamente na transição entre letras. |
 | **Pop-up Folders & Swipe Right** | Arrastar qualquer favorito para a direita desloca o item progressivamente revelando o indicador antes de expandir o pop-up com `scaleIn` + `RenderEffect.createBlurEffect` (Android 12+). |

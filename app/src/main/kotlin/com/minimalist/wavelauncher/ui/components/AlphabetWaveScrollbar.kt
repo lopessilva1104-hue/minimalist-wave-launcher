@@ -2,7 +2,9 @@ package com.minimalist.wavelauncher.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -16,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +37,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,10 +48,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minimalist.wavelauncher.domain.model.AnimationSpeed
+import com.minimalist.wavelauncher.domain.model.SidebarVisibilityMode
 import com.minimalist.wavelauncher.domain.usecase.WavePhysicsCalculator
 import com.minimalist.wavelauncher.ui.theme.rememberLauncherMotion
 import kotlinx.coroutines.launch
@@ -53,22 +61,29 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * High-fluidity 60/120fps Alphabet Wave Scrollbar with ZERO per-frame heap allocations during drag:
- * - Supports dynamic symbol count (`activeLetters.size`) when empty letters are hidden.
- * - Updates primitive FloatArray / FloatState in-place during pointer move without launching per-pixel coroutines.
- * - Reads wave factors strictly inside draw/layout lambdas (`graphicsLayer` / `offset`).
- * - Releases smoothly with `Spring.DampingRatioMediumBouncy` & `Spring.StiffnessMediumLow`.
+ * Ergonomic, Auto-Hiding 60/120fps Alphabet Wave Scrollbar:
+ * - Invisible at rest on Home (`alpha = 0f` in [SidebarVisibilityMode.HIDE_ON_HOME]) while keeping
+ *   the edge touch zone active (`28.dp` / `40.dp` / `54.dp`).
+ * - Immediately fades in & forms the Gaussian/cosine wave arc around the thumb upon touch/drag.
+ * - Clean cardless typography: uppercase white/foreground characters, `FontWeight.Medium`, crisp drop shadow,
+ *   zero background pill behind the bar.
+ * - Zero per-frame heap allocations during drag (`FloatArray` primitive buffer read in `graphicsLayer`).
  */
 @Composable
 fun AlphabetWaveScrollbar(
     symbols: List<String> = WavePhysicsCalculator.DEFAULT_SYMBOLS,
     selectedSymbol: String,
+    isFavoritesMode: Boolean,
+    visibilityMode: SidebarVisibilityMode = SidebarVisibilityMode.HIDE_ON_HOME,
+    touchZoneWidthDp: Dp = 40.dp,
+    letterFontSizeSp: Float = 12.5f,
     isLeftEdge: Boolean,
     showFloatingBubble: Boolean = true,
     animationSpeed: AnimationSpeed = AnimationSpeed.NORMAL,
     foregroundColor: Color,
     accentColor: Color,
     onSymbolSelected: (symbol: String, isScrubbing: Boolean) -> Unit,
+    onTriggerSearchFromDot: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (symbols.isEmpty()) return
@@ -79,6 +94,7 @@ fun AlphabetWaveScrollbar(
     val motion = rememberLauncherMotion(animationSpeed)
 
     val currentOnSymbolSelected by rememberUpdatedState(onSymbolSelected)
+    val currentOnTriggerSearch by rememberUpdatedState(onTriggerSearchFromDot)
     val currentSymbols by rememberUpdatedState(symbols)
 
     var barHeightPx by remember { mutableIntStateOf(1) }
@@ -87,41 +103,66 @@ fun AlphabetWaveScrollbar(
     var isDraggingState by remember { mutableIntStateOf(0) }
     var lastHapticIndex by remember { mutableIntStateOf(-1) }
 
-    // Pre-allocated primitive array reused across all 120Hz frames (zero List/Object allocations on drag)
+    // Pre-allocated primitive array reused across all 120Hz frames
     val waveFactorsBuffer = remember { FloatArray(64) }
-
     val waveProgress = remember { Animatable(0f) }
 
-    val maxWaveOffsetPx = with(density) { 74.dp.toPx() }
-    val calloutOffsetPx = with(density) { 122.dp.toPx() }
-    val bubbleHalfPx = with(density) { 26.dp.roundToPx() }
+    val maxWaveOffsetPx = with(density) { 68.dp.toPx() }
+    val calloutOffsetPx = with(density) { 114.dp.toPx() }
+    val bubbleHalfPx = with(density) { 25.dp.roundToPx() }
     val directionSign = if (isLeftEdge) 1f else -1f
 
-    val labelTypography = MaterialTheme.typography.labelSmall
-    val baseLetterStyle = remember(labelTypography, foregroundColor) {
-        labelTypography.copy(
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = foregroundColor,
-            shadow = Shadow(
-                color = Color.Black.copy(alpha = 0.55f),
-                blurRadius = 4f
-            )
-        )
+    val isActivelyTouching = isDraggingState == 1 || waveProgress.value > 0.03f
+
+    val targetBarAlpha = when (visibilityMode) {
+        SidebarVisibilityMode.ALWAYS_VISIBLE -> 1f
+        SidebarVisibilityMode.HIDE_ON_HOME -> {
+            if (isActivelyTouching || !isFavoritesMode) 1f else 0f
+        }
+        SidebarVisibilityMode.ALWAYS_HIDDEN -> {
+            if (isActivelyTouching) 1f else 0f
+        }
     }
-    val activeLetterStyle = remember(labelTypography, accentColor) {
-        labelTypography.copy(
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = accentColor,
-            shadow = Shadow(
-                color = Color.Black.copy(alpha = 0.55f),
-                blurRadius = 4f
-            )
+
+    val barVisibilityAlpha by animateFloatAsState(
+        targetValue = targetBarAlpha,
+        animationSpec = if (targetBarAlpha > 0.5f) {
+            tween(durationMillis = motion.scaledDuration(110))
+        } else {
+            tween(durationMillis = motion.scaledDuration(220))
+        },
+        label = "SidebarAutoHideAlpha"
+    )
+
+    val cleanShadow = remember {
+        Shadow(
+            color = Color.Black.copy(alpha = 0.65f),
+            offset = Offset(1f, 2f),
+            blurRadius = 6f
         )
     }
 
-    // Smooth spring-like follower loop running ONLY while wave is active — zero coroutine allocations per pointer event
+    val clampedSp = letterFontSizeSp.coerceIn(9.5f, 17f)
+    val labelTypography = MaterialTheme.typography.labelMedium
+    val baseLetterStyle = remember(labelTypography, foregroundColor, clampedSp) {
+        labelTypography.copy(
+            fontSize = clampedSp.sp,
+            lineHeight = (clampedSp + 1f).sp,
+            fontWeight = FontWeight.Medium,
+            color = foregroundColor,
+            shadow = cleanShadow
+        )
+    }
+    val activeLetterStyle = remember(labelTypography, accentColor, clampedSp) {
+        labelTypography.copy(
+            fontSize = clampedSp.sp,
+            lineHeight = (clampedSp + 1f).sp,
+            fontWeight = FontWeight.Bold,
+            color = accentColor,
+            shadow = cleanShadow
+        )
+    }
+
     val isBubbleVisible by remember {
         derivedStateOf { waveProgress.value > 0.04f }
     }
@@ -153,15 +194,22 @@ fun AlphabetWaveScrollbar(
                 touchFractionState.floatValue,
                 symbols.size
             )
-            symbols.getOrElse(idx) { "★" }
+            symbols.getOrElse(idx) { WavePhysicsCalculator.SYMBOL_FAVORITES }
         }
     }
 
+    val normalizedSelected = if (WavePhysicsCalculator.isFavoritesSymbol(selectedSymbol)) {
+        WavePhysicsCalculator.SYMBOL_FAVORITES
+    } else {
+        selectedSymbol
+    }
+
+    // Invisible touch zone stays active even when barVisibilityAlpha == 0f!
     Box(
         modifier = modifier
-            .width(54.dp)
+            .width(touchZoneWidthDp)
             .fillMaxHeight()
-            .padding(vertical = 26.dp)
+            .padding(vertical = 8.dp)
             .onSizeChanged { size ->
                 barHeightPx = size.height.coerceAtLeast(1)
             }
@@ -186,12 +234,12 @@ fun AlphabetWaveScrollbar(
                     )
 
                     val initialIdx = WavePhysicsCalculator.activeIndexForFraction(initialFraction, symCount)
-                    val initialSym = currentSymbols.getOrElse(initialIdx) { "★" }
-                    if (initialIdx != lastHapticIndex) {
-                        lastHapticIndex = initialIdx
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    val initialSym = currentSymbols.getOrElse(initialIdx) { WavePhysicsCalculator.SYMBOL_FAVORITES }
+                    lastHapticIndex = initialIdx
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (initialSym != WavePhysicsCalculator.SYMBOL_SEARCH_DOT) {
+                        currentOnSymbolSelected(initialSym, true)
                     }
-                    currentOnSymbolSelected(initialSym, true)
 
                     scope.launch {
                         waveProgress.animateTo(
@@ -233,9 +281,11 @@ fun AlphabetWaveScrollbar(
                         val idx = WavePhysicsCalculator.activeIndexForFraction(newFraction, activeCount)
                         if (idx != lastHapticIndex) {
                             lastHapticIndex = idx
-                            val sym = currentSymbols.getOrElse(idx) { "★" }
+                            val sym = currentSymbols.getOrElse(idx) { WavePhysicsCalculator.SYMBOL_FAVORITES }
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            currentOnSymbolSelected(sym, true)
+                            if (sym != WavePhysicsCalculator.SYMBOL_SEARCH_DOT) {
+                                currentOnSymbolSelected(sym, true)
+                            }
                         }
                         change.consume()
                     }
@@ -246,8 +296,13 @@ fun AlphabetWaveScrollbar(
                         touchFractionState.floatValue,
                         finalCount
                     )
-                    val finalSym = currentSymbols.getOrElse(finalIdx) { "★" }
-                    currentOnSymbolSelected(finalSym, false)
+                    val finalSym = currentSymbols.getOrElse(finalIdx) { WavePhysicsCalculator.SYMBOL_FAVORITES }
+                    if (finalSym == WavePhysicsCalculator.SYMBOL_SEARCH_DOT) {
+                        currentOnSymbolSelected(selectedSymbol, false)
+                        currentOnTriggerSearch()
+                    } else {
+                        currentOnSymbolSelected(finalSym, false)
+                    }
 
                     scope.launch {
                         waveProgress.animateTo(
@@ -283,68 +338,83 @@ fun AlphabetWaveScrollbar(
                         scaleY = s
                         alpha = prog
                     }
-                    .size(52.dp)
+                    .size(50.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f))
-                    .border(1.5.dp, accentColor.copy(alpha = 0.72f), CircleShape),
+                    .background(Color(0xD9101824))
+                    .border(1.5.dp, accentColor.copy(alpha = 0.78f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = activeSymbolInWave,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor
+                if (activeSymbolInWave == WavePhysicsCalculator.SYMBOL_SEARCH_DOT) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = "Busca Universal",
+                        tint = accentColor,
+                        modifier = Modifier.size(22.dp)
                     )
-                )
+                } else {
+                    Text(
+                        text = activeSymbolInWave,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                    )
+                }
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 10.dp),
-            verticalArrangement = if (symbols.size <= 3) Arrangement.SpaceEvenly else Arrangement.SpaceBetween,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            val totalCount = symbols.size
-            for (index in 0 until totalCount) {
-                val symbol = symbols[index]
-                val isHighlighted = if (isBubbleVisible) {
-                    activeSymbolInWave == symbol
-                } else {
-                    selectedSymbol == symbol
-                }
-
-                Text(
-                    text = symbol,
-                    textAlign = TextAlign.Center,
-                    style = if (isHighlighted) activeLetterStyle else baseLetterStyle,
-                    modifier = Modifier.graphicsLayer {
-                        val prog = waveProgress.value
-                        val rawFactor = if (isDraggingState == 1 && index < waveFactorsBuffer.size) {
-                            waveFactorsBuffer[index] * prog
-                        } else {
-                            WavePhysicsCalculator.computeItemWaveFactor(
-                                index = index,
-                                count = totalCount,
-                                touchFraction = touchFractionState.floatValue,
-                                waveProgress = prog
-                            )
-                        }
-                        val s = WavePhysicsCalculator.computeItemScale(
-                            waveFactor = rawFactor,
-                            isSelectedIdle = (symbol == selectedSymbol && prog <= 0.15f)
-                        )
-                        translationX = directionSign * maxWaveOffsetPx * rawFactor
-                        scaleX = s
-                        scaleY = s
-                        alpha = when {
-                            isHighlighted -> 1f
-                            rawFactor > 0.04f -> (0.58f + 0.42f * rawFactor).coerceAtMost(1f)
-                            else -> 0.52f
-                        }
+        // Clean cardless letters column (hidden smoothly when barVisibilityAlpha == 0f)
+        if (barVisibilityAlpha > 0.005f) {
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(horizontal = 6.dp)
+                    .graphicsLayer {
+                        alpha = barVisibilityAlpha
+                    },
+                verticalArrangement = if (symbols.size <= 3) Arrangement.SpaceEvenly else Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                val totalCount = symbols.size
+                for (index in 0 until totalCount) {
+                    val symbol = symbols[index]
+                    val isHighlighted = if (isBubbleVisible) {
+                        activeSymbolInWave == symbol
+                    } else {
+                        normalizedSelected == symbol
                     }
-                )
+
+                    Text(
+                        text = symbol,
+                        textAlign = TextAlign.Center,
+                        style = if (isHighlighted) activeLetterStyle else baseLetterStyle,
+                        modifier = Modifier.graphicsLayer {
+                            val prog = waveProgress.value
+                            val rawFactor = if (isDraggingState == 1 && index < waveFactorsBuffer.size) {
+                                waveFactorsBuffer[index] * prog
+                            } else {
+                                WavePhysicsCalculator.computeItemWaveFactor(
+                                    index = index,
+                                    count = totalCount,
+                                    touchFraction = touchFractionState.floatValue,
+                                    waveProgress = prog
+                                )
+                            }
+                            val s = WavePhysicsCalculator.computeItemScale(
+                                waveFactor = rawFactor,
+                                isSelectedIdle = (symbol == normalizedSelected && prog <= 0.15f)
+                            )
+                            translationX = directionSign * maxWaveOffsetPx * rawFactor
+                            scaleX = s
+                            scaleY = s
+                            alpha = when {
+                                isHighlighted -> 1f
+                                rawFactor > 0.04f -> (0.72f + 0.28f * rawFactor).coerceAtMost(1f)
+                                else -> 0.86f
+                            }
+                        }
+                    )
+                }
             }
         }
     }

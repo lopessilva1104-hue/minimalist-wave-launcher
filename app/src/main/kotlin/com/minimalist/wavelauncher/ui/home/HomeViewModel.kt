@@ -16,6 +16,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.minimalist.wavelauncher.data.system.AppWidgetHostManager
 import com.minimalist.wavelauncher.data.system.BackupRestoreManager
+import com.minimalist.wavelauncher.data.system.ClockMonitor
 import com.minimalist.wavelauncher.data.system.ContextAndUsageManager
 import com.minimalist.wavelauncher.data.system.ContextualSuggestions
 import com.minimalist.wavelauncher.data.system.DeviceStatusManager
@@ -24,6 +25,7 @@ import com.minimalist.wavelauncher.data.system.FontImportManager
 import com.minimalist.wavelauncher.data.system.IconPackManager
 import com.minimalist.wavelauncher.data.system.InstalledIconPack
 import com.minimalist.wavelauncher.data.system.NotificationAndMediaBridge
+import com.minimalist.wavelauncher.data.system.SystemStatusMonitor
 import com.minimalist.wavelauncher.data.system.UsageBreakerPrompt
 import com.minimalist.wavelauncher.data.system.WallpaperContrastMonitor
 import com.minimalist.wavelauncher.data.system.WallpaperContrastState
@@ -115,7 +117,7 @@ data class HomeUiState(
     val isEditingDisplayArea: Boolean = false,
     val isEditingClockIsland: Boolean = false,
     val activeWaveSymbols: List<String> = WavePhysicsCalculator.DEFAULT_SYMBOLS,
-    val selectedSymbol: String = "★",
+    val selectedSymbol: String = WavePhysicsCalculator.SYMBOL_FAVORITES,
     val isWaveScrubbing: Boolean = false,
     val isSearchOpen: Boolean = false,
     val searchState: UniversalSearchState = UniversalSearchState(),
@@ -137,6 +139,8 @@ class HomeViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val folderAndWidgetRepository: FolderAndWidgetRepository,
     val widgetHostManager: AppWidgetHostManager,
+    val clockMonitor: ClockMonitor,
+    val systemStatusMonitor: SystemStatusMonitor,
     private val notificationAndMediaBridge: NotificationAndMediaBridge,
     private val weatherAndCalendarManager: WeatherAndCalendarManager,
     private val iconPackManager: IconPackManager,
@@ -158,7 +162,7 @@ class HomeViewModel @Inject constructor(
     }
 
     private data class InteractiveState(
-        val selectedSymbol: String = "★",
+        val selectedSymbol: String = WavePhysicsCalculator.SYMBOL_FAVORITES,
         val isWaveScrubbing: Boolean = false,
         val isSearchOpen: Boolean = false,
         val isSettingsOpen: Boolean = false,
@@ -279,10 +283,18 @@ class HomeViewModel @Inject constructor(
             visibleApps = visibleAz,
             hideEmptyLetters = settings.hideEmptyLetters
         )
-        val effectiveSymbol = if (inter.selectedSymbol == "★" || inter.selectedSymbol in activeWaveSymbols) {
-            inter.selectedSymbol
+        val normalizedInterSymbol = if (WavePhysicsCalculator.isFavoritesSymbol(inter.selectedSymbol)) {
+            WavePhysicsCalculator.SYMBOL_FAVORITES
         } else {
-            "★"
+            inter.selectedSymbol
+        }
+        val effectiveSymbol = if (
+            WavePhysicsCalculator.isFavoritesSymbol(normalizedInterSymbol) ||
+            (normalizedInterSymbol in activeWaveSymbols && normalizedInterSymbol != WavePhysicsCalculator.SYMBOL_SEARCH_DOT)
+        ) {
+            normalizedInterSymbol
+        } else {
+            WavePhysicsCalculator.SYMBOL_FAVORITES
         }
 
         val visibleByKey = visibleAz.associateBy { it.componentKey }
@@ -383,6 +395,8 @@ class HomeViewModel @Inject constructor(
     }
 
     fun refreshSystemState() {
+        clockMonitor.refreshNow()
+        systemStatusMonitor.refreshSnapshotNow()
         wallpaperContrastMonitor.refreshWallpaperColors()
         refreshPermissionFlags()
         refreshWeatherAndAgenda()
@@ -481,9 +495,21 @@ class HomeViewModel @Inject constructor(
         appRepository.loadAppIcon(app, settings)
 
     fun onWaveSymbolSelected(symbol: String, isScrubbing: Boolean) {
+        if (symbol == WavePhysicsCalculator.SYMBOL_SEARCH_DOT) {
+            interactive.update { it.copy(isWaveScrubbing = isScrubbing) }
+            if (!isScrubbing) {
+                openUniversalSearch()
+            }
+            return
+        }
+        val normalized = if (WavePhysicsCalculator.isFavoritesSymbol(symbol)) {
+            WavePhysicsCalculator.SYMBOL_FAVORITES
+        } else {
+            symbol
+        }
         interactive.update {
             it.copy(
-                selectedSymbol = symbol,
+                selectedSymbol = normalized,
                 isWaveScrubbing = isScrubbing
             )
         }
@@ -493,7 +519,7 @@ class HomeViewModel @Inject constructor(
         searchJob?.cancel()
         interactive.update { cur ->
             cur.copy(
-                selectedSymbol = "★",
+                selectedSymbol = WavePhysicsCalculator.SYMBOL_FAVORITES,
                 isWaveScrubbing = false,
                 isSearchOpen = false,
                 isSettingsOpen = false,
@@ -572,7 +598,7 @@ class HomeViewModel @Inject constructor(
     fun openDisplayAreaEditor() {
         interactive.update {
             it.copy(
-                selectedSymbol = "★",
+                selectedSymbol = WavePhysicsCalculator.SYMBOL_FAVORITES,
                 isEditingDisplayArea = true,
                 isEditingClockIsland = false,
                 isSettingsOpen = false,
@@ -601,7 +627,7 @@ class HomeViewModel @Inject constructor(
     fun openClockIslandEditor() {
         interactive.update {
             it.copy(
-                selectedSymbol = "★",
+                selectedSymbol = WavePhysicsCalculator.SYMBOL_FAVORITES,
                 isEditingClockIsland = true,
                 isEditingDisplayArea = false,
                 isSettingsOpen = false,

@@ -11,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -30,16 +31,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -81,24 +86,30 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.minimalist.wavelauncher.data.system.AppWidgetHostManager
+import com.minimalist.wavelauncher.data.system.ClockMonitor
 import com.minimalist.wavelauncher.domain.model.AnyconCategory
 import com.minimalist.wavelauncher.domain.model.AppItem
 import com.minimalist.wavelauncher.domain.model.AppShortcutItem
 import com.minimalist.wavelauncher.domain.model.AvailableWidgetProvider
 import com.minimalist.wavelauncher.domain.model.BuiltInWidgetType
+import com.minimalist.wavelauncher.domain.model.ClockState
 import com.minimalist.wavelauncher.domain.model.FloatingActionType
 import com.minimalist.wavelauncher.domain.model.GeocodedCity
+import com.minimalist.wavelauncher.domain.model.HomeAlignment
 import com.minimalist.wavelauncher.domain.model.IconStyleMode
 import com.minimalist.wavelauncher.domain.model.InlineAppNotification
 import com.minimalist.wavelauncher.domain.model.LauncherSettings
 import com.minimalist.wavelauncher.domain.model.PopupFolder
 import com.minimalist.wavelauncher.domain.model.QuickNoteItem
 import com.minimalist.wavelauncher.domain.model.ScrollbarSide
+import com.minimalist.wavelauncher.domain.model.SystemStatusState
 import com.minimalist.wavelauncher.domain.model.WidgetBindTarget
 import com.minimalist.wavelauncher.domain.model.WidgetContainerStyle
 import com.minimalist.wavelauncher.domain.model.WidgetStackItem
@@ -108,6 +119,7 @@ import com.minimalist.wavelauncher.ui.components.AppRowItem
 import com.minimalist.wavelauncher.ui.components.BuiltInLauncherWidgetView
 import com.minimalist.wavelauncher.ui.components.ClockIslandDragOverlay
 import com.minimalist.wavelauncher.ui.components.ContextualSuggestionsCard
+import com.minimalist.wavelauncher.ui.components.CrispWallpaperShadow
 import com.minimalist.wavelauncher.ui.components.DisplayAreaDraft
 import com.minimalist.wavelauncher.ui.components.DisplayAreaEditorOverlay
 import com.minimalist.wavelauncher.ui.components.EmbeddedNotificationCard
@@ -133,10 +145,14 @@ import com.minimalist.wavelauncher.ui.theme.rememberLauncherMotion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     uiState: HomeUiState,
+    clockState: ClockState = remember { ClockMonitor.computeCurrentClockState() },
+    systemStatus: SystemStatusState = SystemStatusState(),
+    onRefreshClockNow: () -> Unit = {},
+    onRequestPhoneStatePermission: () -> Unit = {},
     widgetHostManager: AppWidgetHostManager,
     getCachedIcon: (AppItem, LauncherSettings) -> ImageBitmap?,
     loadIconAsync: suspend (AppItem, LauncherSettings) -> ImageBitmap?,
@@ -245,10 +261,12 @@ fun HomeScreen(
         return
     }
 
-    BackHandler(enabled = uiState.selectedSymbol != "★" && !uiState.isSearchOpen && !uiState.isSettingsOpen) {
+    val isFavoritesMode = WavePhysicsCalculator.isFavoritesSymbol(uiState.selectedSymbol)
+
+    BackHandler(enabled = !isFavoritesMode && !uiState.isSearchOpen && !uiState.isSettingsOpen) {
         onResetToFavorites()
     }
-    BackHandler(enabled = uiState.selectedSymbol == "★" && !uiState.isSearchOpen && !uiState.isSettingsOpen) {
+    BackHandler(enabled = isFavoritesMode && !uiState.isSearchOpen && !uiState.isSettingsOpen) {
         // Root Home screen never finishes on Back press
     }
 
@@ -270,11 +288,16 @@ fun HomeScreen(
     } else {
         settings.wallpaperScrimAlpha
     }
-    val effectiveScrimAlpha = if (uiState.selectedSymbol != "★" && settings.blurBackgroundOnOverlays) {
-        (baseScrimAlpha + 0.18f).coerceAtMost(0.82f)
+    val targetScrimAlpha = if (!isFavoritesMode) {
+        (baseScrimAlpha + settings.azListScrimAlpha).coerceIn(0.18f, 0.88f)
     } else {
         baseScrimAlpha
     }
+    val effectiveScrimAlpha by animateFloatAsState(
+        targetValue = targetScrimAlpha,
+        animationSpec = tween(durationMillis = motion.scaledDuration(210)),
+        label = "AnimatedWallpaperScrim"
+    )
 
     val visualSpec = LocalWaveVisualSpec.current
     val foregroundColor = visualSpec.resolvedHomeTextColor
@@ -309,8 +332,19 @@ fun HomeScreen(
     var liveClockOffsetY by remember(uiState.isEditingClockIsland, settings.clockIslandOffsetYDp) {
         mutableFloatStateOf(settings.clockIslandOffsetYDp)
     }
+    var measuredIslandWidthDp by remember { mutableFloatStateOf(190f) }
+    var measuredIslandHeightDp by remember { mutableFloatStateOf(92f) }
+    var islandClampBounds by remember { mutableStateOf(IslandDragBounds()) }
 
+    val density = LocalDensity.current
     val isInLayoutEditMode = uiState.isEditingDisplayArea || uiState.isEditingClockIsland
+
+    // Stable top inset ignoring live status bar visibility transitions so hiding/showing the status bar
+    // NEVER makes the Home layout or the draggable Clock Island jump vertically!
+    val stableStatusBarTopDp = WindowInsets.statusBarsIgnoringVisibility
+        .asPaddingValues()
+        .calculateTopPadding()
+        .coerceAtLeast(24.dp)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
@@ -340,7 +374,7 @@ fun HomeScreen(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {
-                        if (uiState.selectedSymbol != "★") onResetToFavorites()
+                        if (!isFavoritesMode) onResetToFavorites()
                     },
                     onDoubleClick = if (settings.doubleTapLockScreen && !isInLayoutEditMode) {
                         { onDoubleTapEmptyHome() }
@@ -369,49 +403,120 @@ fun HomeScreen(
                     }
                 }
         ) {
+            val touchZoneWidthInt = settings.sidebarTouchZoneWidth.widthDp
             val baseStartReserveDp = if (settings.scrollbarSide == ScrollbarSide.LEFT || settings.scrollbarSide == ScrollbarSide.BOTH) {
-                58
+                (touchZoneWidthInt + 12).coerceAtLeast(32)
             } else {
-                24
+                30 // Unified 30.dp left grid margin for Clock, Media Player, Favorites & A-Z headers!
             }
             val baseEndReserveDp = if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) {
-                58
+                (touchZoneWidthInt + 8).coerceAtLeast(32)
             } else {
-                24
+                28
             }
 
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
+                    .padding(top = stableStatusBarTopDp)
                     .navigationBarsPadding()
             ) {
+                val safeAreaWidthDp = maxWidth
                 val safeAreaHeightDp = maxHeight
                 val topDisplayPadDp = safeAreaHeightDp * liveDisplayDraft.topFraction
                 val bottomDisplayPadDp = safeAreaHeightDp * liveDisplayDraft.bottomFraction
                 val startPadding = baseStartReserveDp.dp
                 val endPadding = baseEndReserveDp.dp
 
+                // Top breathing room (~20% below status bar on clean Home, collapsing smoothly on A-Z list)
+                val targetHeaderTopSpacerDp = when {
+                    !isFavoritesMode -> 8.dp
+                    liveDisplayDraft.topFraction > 0.04f -> 12.dp
+                    uiState.widgetStack.isNotEmpty() -> (safeAreaHeightDp * 0.08f).coerceAtLeast(14.dp)
+                    uiState.mediaPlayback != null -> (safeAreaHeightDp * 0.14f).coerceAtLeast(18.dp)
+                    else -> (safeAreaHeightDp * 0.21f).coerceAtLeast(24.dp)
+                }
+                val animatedHeaderTopSpacerDp by animateDpAsState(
+                    targetValue = targetHeaderTopSpacerDp,
+                    animationSpec = tween(durationMillis = motion.scaledDuration(200)),
+                    label = "TopHeaderBreathingRoom"
+                )
+
+                val minAllowedIslandX = (-baseStartReserveDp + 10).toFloat()
+                val maxAllowedIslandX = (safeAreaWidthDp.value - baseStartReserveDp - measuredIslandWidthDp - 10f)
+                    .coerceAtLeast(minAllowedIslandX)
+                val minAllowedIslandY = -(animatedHeaderTopSpacerDp.value) + 4f
+                val maxAllowedIslandY = (safeAreaHeightDp.value - animatedHeaderTopSpacerDp.value - measuredIslandHeightDp - 44f)
+                    .coerceAtLeast(minAllowedIslandY)
+
+                val clampedIslandOffsetX = liveClockOffsetX.coerceIn(minAllowedIslandX, maxAllowedIslandX)
+                val clampedIslandOffsetY = liveClockOffsetY.coerceIn(minAllowedIslandY, maxAllowedIslandY)
+
+                LaunchedEffect(minAllowedIslandX, maxAllowedIslandX, minAllowedIslandY, maxAllowedIslandY) {
+                    islandClampBounds = IslandDragBounds(
+                        minX = minAllowedIslandX,
+                        maxX = maxAllowedIslandX,
+                        minY = minAllowedIslandY,
+                        maxY = maxAllowedIslandY
+                    )
+                }
+
+                val effectiveClockScale = if (settings.clockSizeScale != 1.0f) {
+                    settings.clockSizeScale
+                } else {
+                    settings.clockScale
+                }
+                val hasAnyIslandElement = settings.showClockWidget ||
+                    settings.showDateInHeader ||
+                    settings.showWeatherInHeader ||
+                    settings.showCalendarInHeader ||
+                    settings.showBatteryInIsland ||
+                    settings.showNetworkInIsland ||
+                    settings.showMobileSignalInIsland
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(start = startPadding, end = endPadding, top = 18.dp, bottom = 16.dp)
+                        .padding(start = startPadding, end = endPadding, bottom = 12.dp)
                 ) {
+                    Spacer(modifier = Modifier.height(animatedHeaderTopSpacerDp))
+
                     Box(
-                        modifier = Modifier.offset(
-                            x = liveClockOffsetX.dp,
-                            y = liveClockOffsetY.dp
-                        )
+                        modifier = Modifier
+                            .offset(
+                                x = clampedIslandOffsetX.dp,
+                                y = clampedIslandOffsetY.dp
+                            )
+                            .onSizeChanged { sz ->
+                                with(density) {
+                                    measuredIslandWidthDp = sz.width.toDp().value.coerceAtLeast(48f)
+                                    measuredIslandHeightDp = sz.height.toDp().value.coerceAtLeast(24f)
+                                }
+                            }
                     ) {
-                        if (settings.showClockWidget) {
+                        if (hasAnyIslandElement && isFavoritesMode) {
                             ProClockWeatherAgendaHeader(
                                 clockStyle = settings.clockStyle,
                                 foregroundColor = foregroundColor,
                                 accentColor = accentColor,
-                                clockScale = settings.clockScale,
+                                clockState = clockState,
+                                systemStatus = systemStatus,
+                                showClock = settings.showClockWidget,
+                                clockScale = effectiveClockScale,
+                                showDate = settings.showDateInHeader,
+                                dateScale = settings.dateSizeScale,
+                                showWeather = settings.showWeatherInHeader,
+                                weatherScale = settings.weatherSizeScale,
+                                showBattery = settings.showBatteryInIsland,
+                                batteryScale = settings.batterySizeScale,
+                                showNetwork = settings.showNetworkInIsland,
+                                networkScale = settings.networkSizeScale,
+                                showMobileSignal = settings.showMobileSignalInIsland,
+                                mobileSignalScale = settings.mobileSignalSizeScale,
                                 enableTextShadow = settings.enableTextShadow,
-                                weather = if (settings.showWeatherInHeader) uiState.weatherForecast else null,
+                                weather = uiState.weatherForecast,
                                 nextEvent = if (settings.showCalendarInHeader) uiState.upcomingEvents.firstOrNull() else null,
+                                onResumeRefreshClock = onRefreshClockNow,
                                 onOpenWeatherAgenda = {
                                     if (!isInLayoutEditMode) onSetShowWeatherAgendaModal(true)
                                 },
@@ -474,7 +579,7 @@ fun HomeScreen(
                     }
 
                 // Widget Stack (supports both 3rd-party Android widgets and Built-in Minimalist Widgets!)
-                if (uiState.selectedSymbol == "★" && uiState.widgetStack.isNotEmpty()) {
+                if (isFavoritesMode && uiState.widgetStack.isNotEmpty()) {
                     WidgetStackPager(
                         stackItems = uiState.widgetStack,
                         widgetHostManager = widgetHostManager,
@@ -517,9 +622,9 @@ fun HomeScreen(
                     )
                 }
 
-                // Automatic Media Player Card
+                // Automatic Floating Transparent Media Player
                 AnimatedVisibility(
-                    visible = uiState.selectedSymbol == "★" && uiState.mediaPlayback != null,
+                    visible = isFavoritesMode && uiState.mediaPlayback != null,
                     enter = fadeIn(tween(motion.scaledDuration(180))) +
                         expandVertically(motion.bouncySpring(Spring.DampingRatioLowBouncy)),
                     exit = fadeOut(tween(motion.scaledDuration(140))) + shrinkVertically()
@@ -528,6 +633,8 @@ fun HomeScreen(
                         MediaPlayerCard(
                             media = media,
                             accentColor = accentColor,
+                            cardless = settings.cardlessMediaPlayer,
+                            enableTextShadow = settings.enableTextShadow,
                             onOpenPlayer = onOpenMediaPlayer,
                             onPrevious = onMediaPrevious,
                             onPlayPause = onMediaPlayPause,
@@ -539,7 +646,7 @@ fun HomeScreen(
 
                 // Contextual Smart Suggestions
                 AnimatedVisibility(
-                    visible = uiState.selectedSymbol == "★" && uiState.contextualSuggestions != null,
+                    visible = isFavoritesMode && uiState.contextualSuggestions != null,
                     enter = fadeIn(tween(motion.scaledDuration(180))) +
                         expandVertically(motion.bouncySpring(Spring.DampingRatioLowBouncy)),
                     exit = fadeOut(tween(motion.scaledDuration(140))) + shrinkVertically()
@@ -558,7 +665,7 @@ fun HomeScreen(
 
                 // Scheduled Notification Summary Digest Card
                 AnimatedVisibility(
-                    visible = uiState.selectedSymbol == "★" && uiState.shouldShowSummaryCard,
+                    visible = isFavoritesMode && uiState.shouldShowSummaryCard,
                     enter = fadeIn(tween(motion.scaledDuration(180))) + expandVertically(),
                     exit = fadeOut(tween(motion.scaledDuration(140))) + shrinkVertically()
                 ) {
@@ -572,50 +679,24 @@ fun HomeScreen(
                     )
                 }
 
-                if (uiState.selectedSymbol == "★") {
+                if (isFavoritesMode) {
                     val hasTopCards = uiState.widgetStack.isNotEmpty() ||
                         uiState.mediaPlayback != null ||
                         uiState.contextualSuggestions != null ||
                         uiState.shouldShowSummaryCard
                     val baseBias = if (liveDisplayDraft.topFraction > 0.02f) {
-                        (settings.favoritesVerticalBias * 0.25f).coerceIn(0.01f, 0.25f)
+                        (settings.favoritesVerticalBias * 0.25f).coerceIn(0.01f, 0.22f)
                     } else if (hasTopCards) {
-                        (settings.favoritesVerticalBias * 0.35f).coerceIn(0.03f, 0.25f)
+                        (settings.favoritesVerticalBias * 0.30f).coerceIn(0.02f, 0.16f)
                     } else {
-                        settings.favoritesVerticalBias.coerceIn(0.05f, 0.75f)
+                        (settings.favoritesVerticalBias * 0.55f).coerceIn(0.03f, 0.35f)
                     }
                     Spacer(modifier = Modifier.weight(baseBias))
                 } else {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = uiState.selectedSymbol,
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                color = accentColor
-                            )
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = foregroundColor.copy(alpha = 0.14f),
-                            modifier = Modifier.clickable { onResetToFavorites() }
-                        ) {
-                            Text(
-                                text = "★ Favoritos",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = foregroundColor,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
 
-                val notifIndentDp = if (settings.iconStyleMode == IconStyleMode.TEXT_ONLY) 0 else (settings.iconSizeDp + 16)
-                val isFavoritesMode = uiState.selectedSymbol == "★"
+                val notifIndentDp = if (settings.iconStyleMode == IconStyleMode.TEXT_ONLY) 0 else (settings.iconSizeDp + 22)
 
                 // Continuous A-Z entries & dynamic letter -> index mapping (no empty headers ever rendered!)
                 val (continuousAzEntries, letterToIndexMap) = remember(uiState.visibleAlphabetApps) {
@@ -632,7 +713,10 @@ fun HomeScreen(
 
                 LaunchedEffect(uiState.selectedSymbol, letterToIndexMap) {
                     val sym = uiState.selectedSymbol
-                    if (sym != "★" && continuousAzEntries.isNotEmpty()) {
+                    if (!WavePhysicsCalculator.isFavoritesSymbol(sym) &&
+                        sym != WavePhysicsCalculator.SYMBOL_SEARCH_DOT &&
+                        continuousAzEntries.isNotEmpty()
+                    ) {
                         val targetIdx = resolveTargetIndexForSymbol(sym, letterToIndexMap, continuousAzEntries.size)
                         if (targetIdx >= 0) {
                             azListState.scrollToItem(targetIdx)
@@ -771,16 +855,32 @@ fun HomeScreen(
                             ) { entry ->
                                 when (entry) {
                                     is AzListEntry.LetterHeader -> {
-                                        Text(
-                                            text = entry.letter,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = accentColor
-                                            ),
+                                        val hdrShadow = if (settings.enableTextShadow) CrispWallpaperShadow else null
+                                        Box(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 2.dp)
-                                        )
+                                                .then(
+                                                    if (settings.iconStyleMode == IconStyleMode.TEXT_ONLY) {
+                                                        Modifier
+                                                    } else {
+                                                        Modifier.width(settings.iconSizeDp.dp)
+                                                    }
+                                                )
+                                                .padding(top = 14.dp, bottom = 4.dp),
+                                            contentAlignment = if (settings.iconStyleMode == IconStyleMode.TEXT_ONLY) {
+                                                Alignment.CenterStart
+                                            } else {
+                                                Alignment.Center
+                                            }
+                                        ) {
+                                            Text(
+                                                text = entry.letter,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = foregroundColor.copy(alpha = 0.92f),
+                                                    shadow = hdrShadow
+                                                )
+                                            )
+                                        }
                                     }
                                     is AzListEntry.AppEntry -> {
                                         val app = entry.app
@@ -812,23 +912,31 @@ fun HomeScreen(
                                         )
                                     }
                                     AzListEntry.SettingsFooter -> {
+                                        val footerShadow = if (settings.enableTextShadow) CrispWallpaperShadow else null
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clickable { onSetShowSettings(true) }
-                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                                .padding(vertical = 16.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Settings,
-                                                contentDescription = null,
-                                                tint = accentColor
-                                            )
-                                            Spacer(modifier = Modifier.padding(horizontal = 8.dp))
+                                            Box(
+                                                modifier = Modifier.width(settings.iconSizeDp.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Settings,
+                                                    contentDescription = null,
+                                                    tint = accentColor
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(22.dp))
                                             Text(
-                                                text = "Configurações Wave Launcher Pro",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = foregroundColor
+                                                text = "Configurações Wave Launcher",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    color = foregroundColor,
+                                                    shadow = footerShadow
+                                                )
                                             )
                                         }
                                     }
@@ -839,22 +947,40 @@ fun HomeScreen(
                 }
             }
 
-            val sidebarTopPad = if (liveDisplayDraft.syncSidebar) topDisplayPadDp else 0.dp
-            val sidebarBottomPad = if (liveDisplayDraft.syncSidebar) bottomDisplayPadDp else 0.dp
+            // Ergonomic lower-half sidebar geometry (default ~52% height, starting ~38%–42% from top, ending ~90%)
+            val sidebarWindowTopDp = if (liveDisplayDraft.syncSidebar) topDisplayPadDp else 0.dp
+            val sidebarWindowBottomDp = if (liveDisplayDraft.syncSidebar) {
+                (safeAreaHeightDp - bottomDisplayPadDp).coerceAtLeast(sidebarWindowTopDp + 160.dp)
+            } else {
+                safeAreaHeightDp
+            }
+            val sidebarWindowSpanDp = (sidebarWindowBottomDp - sidebarWindowTopDp).coerceAtLeast(160.dp)
+            val clampedBarFrac = settings.sidebarHeightFraction.coerceIn(0.35f, 0.85f)
+            val ergonomicBarHeightDp = sidebarWindowSpanDp * clampedBarFrac
+            val freeVerticalSpanDp = (sidebarWindowSpanDp - ergonomicBarHeightDp).coerceAtLeast(0.dp)
+            val ergonomicBarTopOffsetDp = sidebarWindowTopDp +
+                (freeVerticalSpanDp * settings.sidebarVerticalBias.coerceIn(0f, 1f))
+            val touchZoneDp = settings.sidebarTouchZoneWidth.widthDp.dp
 
             if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) {
                 AlphabetWaveScrollbar(
                     symbols = uiState.activeWaveSymbols,
                     selectedSymbol = uiState.selectedSymbol,
+                    isFavoritesMode = isFavoritesMode,
+                    visibilityMode = settings.sidebarVisibilityMode,
+                    touchZoneWidthDp = touchZoneDp,
+                    letterFontSizeSp = settings.sidebarFontSizeSp,
                     isLeftEdge = false,
                     showFloatingBubble = settings.showWaveBubble,
                     animationSpeed = settings.animationSpeed,
                     foregroundColor = foregroundColor,
                     accentColor = accentColor,
                     onSymbolSelected = onWaveSymbolSelected,
+                    onTriggerSearchFromDot = onOpenSearch,
                     modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(top = sidebarTopPad, bottom = sidebarBottomPad)
+                        .align(Alignment.TopEnd)
+                        .offset(y = ergonomicBarTopOffsetDp)
+                        .height(ergonomicBarHeightDp)
                 )
             }
 
@@ -862,32 +988,53 @@ fun HomeScreen(
                 AlphabetWaveScrollbar(
                     symbols = uiState.activeWaveSymbols,
                     selectedSymbol = uiState.selectedSymbol,
+                    isFavoritesMode = isFavoritesMode,
+                    visibilityMode = settings.sidebarVisibilityMode,
+                    touchZoneWidthDp = touchZoneDp,
+                    letterFontSizeSp = settings.sidebarFontSizeSp,
                     isLeftEdge = true,
                     showFloatingBubble = settings.showWaveBubble,
                     animationSpeed = settings.animationSpeed,
                     foregroundColor = foregroundColor,
                     accentColor = accentColor,
                     onSymbolSelected = onWaveSymbolSelected,
+                    onTriggerSearchFromDot = onOpenSearch,
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(top = sidebarTopPad, bottom = sidebarBottomPad)
+                        .align(Alignment.TopStart)
+                        .offset(y = ergonomicBarTopOffsetDp)
+                        .height(ergonomicBarHeightDp)
                 )
             }
 
             if (settings.showFloatingButton && !uiState.isWaveScrubbing && !isInLayoutEditMode) {
+                val mirrorFabToStart = settings.scrollbarSide == ScrollbarSide.LEFT &&
+                    settings.itemAlignment == HomeAlignment.END
+                val fabClearanceEndDp = if (
+                    settings.scrollbarSide == ScrollbarSide.RIGHT ||
+                    settings.scrollbarSide == ScrollbarSide.BOTH
+                ) {
+                    (settings.sidebarTouchZoneWidth.widthDp + 22).dp
+                } else {
+                    26.dp
+                }
+                val fabClearanceStartDp = (settings.sidebarTouchZoneWidth.widthDp + 22).dp
+
                 FloatingWaveButton(
                     tapAction = settings.floatingTapAction,
                     swipeUpAction = settings.floatingSwipeUpAction,
+                    isAzListActive = !isFavoritesMode,
                     animationSpeed = settings.animationSpeed,
                     accentColor = accentColor,
                     onTap = onFloatingButtonTap,
+                    onSearchInAzMode = onOpenSearch,
                     onSwipeUp = onFloatingButtonSwipeUp,
                     onLongPressConfigure = { onSetShowFloatingButtonConfig(true) },
                     modifier = Modifier
-                        .align(Alignment.BottomEnd)
+                        .align(if (mirrorFabToStart) Alignment.BottomStart else Alignment.BottomEnd)
                         .padding(
-                            end = if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) 56.dp else 24.dp,
-                            bottom = 22.dp
+                            start = if (mirrorFabToStart) fabClearanceStartDp else 0.dp,
+                            end = if (mirrorFabToStart) 0.dp else fabClearanceEndDp,
+                            bottom = 24.dp
                         )
                 )
             }
@@ -896,8 +1043,9 @@ fun HomeScreen(
 
         // Interactive Display Area Live Editor Overlay
         if (uiState.isEditingDisplayArea) {
-            val baseStartReserve = if (settings.scrollbarSide == ScrollbarSide.LEFT || settings.scrollbarSide == ScrollbarSide.BOTH) 58 else 24
-            val baseEndReserve = if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) 58 else 24
+            val tz = settings.sidebarTouchZoneWidth.widthDp
+            val baseStartReserve = if (settings.scrollbarSide == ScrollbarSide.LEFT || settings.scrollbarSide == ScrollbarSide.BOTH) (tz + 12) else 30
+            val baseEndReserve = if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) (tz + 8) else 28
             DisplayAreaEditorOverlay(
                 initialDraft = liveDisplayDraft,
                 baseStartSidebarReserveDp = baseStartReserve,
@@ -918,11 +1066,15 @@ fun HomeScreen(
             )
         }
 
-        // Interactive Clock/Weather Island Drag Overlay
+        // Interactive Clock/Weather Island Drag Overlay (with dynamic onSizeChanged safe clamping!)
         if (uiState.isEditingClockIsland) {
             ClockIslandDragOverlay(
                 initialOffsetXDp = liveClockOffsetX,
                 initialOffsetYDp = liveClockOffsetY,
+                minOffsetXDp = islandClampBounds.minX,
+                maxOffsetXDp = islandClampBounds.maxX,
+                minOffsetYDp = islandClampBounds.minY,
+                maxOffsetYDp = islandClampBounds.maxY,
                 accentColor = accentColor,
                 onOffsetChangedLive = { x, y ->
                     liveClockOffsetX = x
@@ -979,6 +1131,9 @@ fun HomeScreen(
         ) {
             SettingsScreen(
                 settings = settings,
+                clockState = clockState,
+                systemStatus = systemStatus,
+                currentWeather = uiState.weatherForecast,
                 hiddenApps = uiState.hiddenApps,
                 installedIconPacks = uiState.installedIconPacks,
                 hasNotificationAccess = uiState.hasNotificationAccess,
@@ -994,6 +1149,7 @@ fun HomeScreen(
                 onOpenFloatingButtonConfig = { onSetShowFloatingButtonConfig(true) },
                 onOpenDisplayAreaEditor = onOpenDisplayAreaEditor,
                 onOpenClockIslandEditor = onOpenClockIslandEditor,
+                onRequestPhoneStatePermission = onRequestPhoneStatePermission,
                 onImportCustomFont = onImportCustomFont,
                 onExportBackupJson = onExportBackupJson,
                 onImportBackupJson = onImportBackupJson,
@@ -1216,6 +1372,13 @@ fun HomeScreen(
     }
 }
 
+private data class IslandDragBounds(
+    val minX: Float = -24f,
+    val maxX: Float = 180f,
+    val minY: Float = -120f,
+    val maxY: Float = 360f
+)
+
 private sealed interface AzListEntry {
     data class LetterHeader(val letter: String) : AzListEntry
     data class AppEntry(val app: AppItem) : AzListEntry
@@ -1230,6 +1393,16 @@ private fun buildContinuousAzEntries(visibleApps: List<AppItem>): Pair<List<AzLi
     val entries = ArrayList<AzListEntry>(visibleApps.size + 28)
     val indexMap = LinkedHashMap<String, Int>(28)
 
+    // Place '#' at the top right below '☆' to match the sidebar symbol order (☆ -> # -> A..Z -> •)
+    val hashApps = bySection["#"]
+    if (!hashApps.isNullOrEmpty()) {
+        indexMap["#"] = entries.size
+        entries.add(AzListEntry.LetterHeader("#"))
+        for (app in hashApps) {
+            entries.add(AzListEntry.AppEntry(app))
+        }
+    }
+
     for (c in 'A'..'Z') {
         val letter = c.toString()
         val apps = bySection[letter]
@@ -1239,14 +1412,6 @@ private fun buildContinuousAzEntries(visibleApps: List<AppItem>): Pair<List<AzLi
             for (app in apps) {
                 entries.add(AzListEntry.AppEntry(app))
             }
-        }
-    }
-    val hashApps = bySection["#"]
-    if (!hashApps.isNullOrEmpty()) {
-        indexMap["#"] = entries.size
-        entries.add(AzListEntry.LetterHeader("#"))
-        for (app in hashApps) {
-            entries.add(AzListEntry.AppEntry(app))
         }
     }
     entries.add(AzListEntry.SettingsFooter)
@@ -1260,6 +1425,7 @@ private fun resolveTargetIndexForSymbol(
 ): Int {
     if (totalSize <= 0) return -1
     letterToIndexMap[symbol]?.let { return it.coerceIn(0, totalSize - 1) }
+    if (symbol == "#") return 0
     if (symbol.length == 1 && symbol[0] in 'A'..'Z') {
         for (c in symbol[0]..'Z') {
             letterToIndexMap[c.toString()]?.let { return it.coerceIn(0, totalSize - 1) }

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.FontDownload
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.OpenWith
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Button
@@ -51,6 +52,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,20 +66,26 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.minimalist.wavelauncher.data.system.ClockMonitor
 import com.minimalist.wavelauncher.data.system.InstalledIconPack
 import com.minimalist.wavelauncher.domain.model.AdaptiveIconShape
 import com.minimalist.wavelauncher.domain.model.AnimationSpeed
 import com.minimalist.wavelauncher.domain.model.AnyconCategory
 import com.minimalist.wavelauncher.domain.model.AppItem
+import com.minimalist.wavelauncher.domain.model.ClockState
 import com.minimalist.wavelauncher.domain.model.ClockStyle
 import com.minimalist.wavelauncher.domain.model.FontChoice
 import com.minimalist.wavelauncher.domain.model.HomeAlignment
 import com.minimalist.wavelauncher.domain.model.IconStyleMode
 import com.minimalist.wavelauncher.domain.model.LauncherSettings
 import com.minimalist.wavelauncher.domain.model.ScrollbarSide
+import com.minimalist.wavelauncher.domain.model.SidebarTouchZoneWidth
+import com.minimalist.wavelauncher.domain.model.SidebarVisibilityMode
+import com.minimalist.wavelauncher.domain.model.SystemStatusState
 import com.minimalist.wavelauncher.domain.model.TextColorMode
 import com.minimalist.wavelauncher.domain.model.ThemeMode
 import com.minimalist.wavelauncher.domain.model.ThemePreset
+import com.minimalist.wavelauncher.domain.model.WeatherForecast
 import com.minimalist.wavelauncher.ui.components.AnyconVectorBadge
 import com.minimalist.wavelauncher.ui.components.ProClockWeatherAgendaHeader
 import com.minimalist.wavelauncher.ui.theme.LocalWaveVisualSpec
@@ -88,6 +96,9 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsScreen(
     settings: LauncherSettings,
+    clockState: ClockState = remember { ClockMonitor.computeCurrentClockState() },
+    systemStatus: SystemStatusState = SystemStatusState(),
+    currentWeather: WeatherForecast? = null,
     hiddenApps: List<AppItem>,
     installedIconPacks: List<InstalledIconPack>,
     hasNotificationAccess: Boolean,
@@ -100,6 +111,7 @@ fun SettingsScreen(
     onOpenFloatingButtonConfig: () -> Unit,
     onOpenDisplayAreaEditor: () -> Unit = {},
     onOpenClockIslandEditor: () -> Unit = {},
+    onRequestPhoneStatePermission: () -> Unit = {},
     onImportCustomFont: () -> Unit,
     onExportBackupJson: () -> Unit,
     onImportBackupJson: () -> Unit,
@@ -120,6 +132,81 @@ fun SettingsScreen(
     }
     var customHexDraft by remember { mutableStateOf("") }
     var hiddenAppsUnlockedInSession by remember { mutableStateOf(false) }
+
+    // Draft slider states for ergonomic sidebar, A-Z scrim & 6 individual Island marker scales
+    // (persisted strictly in onValueChangeFinished to guarantee 60/120fps!)
+    var sidebarHeightDraft by remember(settings.sidebarHeightFraction) {
+        mutableFloatStateOf(settings.sidebarHeightFraction.coerceIn(0.35f, 0.85f))
+    }
+    var sidebarBiasDraft by remember(settings.sidebarVerticalBias) {
+        mutableFloatStateOf(settings.sidebarVerticalBias.coerceIn(0f, 1f))
+    }
+    var sidebarFontSpDraft by remember(settings.sidebarFontSizeSp) {
+        mutableFloatStateOf(settings.sidebarFontSizeSp.coerceIn(10f, 16f))
+    }
+    var azScrimDraft by remember(settings.azListScrimAlpha) {
+        mutableFloatStateOf(settings.azListScrimAlpha.coerceIn(0f, 0.75f))
+    }
+
+    val initialClockScale = if (settings.clockSizeScale != 1.0f) settings.clockSizeScale else settings.clockScale
+    var clockSizeDraft by remember(settings.clockSizeScale, settings.clockScale) {
+        mutableFloatStateOf(initialClockScale.coerceIn(0.6f, 1.8f))
+    }
+    var dateSizeDraft by remember(settings.dateSizeScale) {
+        mutableFloatStateOf(settings.dateSizeScale.coerceIn(0.7f, 1.8f))
+    }
+    var weatherSizeDraft by remember(settings.weatherSizeScale) {
+        mutableFloatStateOf(settings.weatherSizeScale.coerceIn(0.7f, 1.8f))
+    }
+    var batterySizeDraft by remember(settings.batterySizeScale) {
+        mutableFloatStateOf(settings.batterySizeScale.coerceIn(0.7f, 1.8f))
+    }
+    var networkSizeDraft by remember(settings.networkSizeScale) {
+        mutableFloatStateOf(settings.networkSizeScale.coerceIn(0.7f, 1.8f))
+    }
+    var mobileSignalSizeDraft by remember(settings.mobileSignalSizeScale) {
+        mutableFloatStateOf(settings.mobileSignalSizeScale.coerceIn(0.7f, 1.8f))
+    }
+
+    val previewWeather = remember(currentWeather) {
+        currentWeather ?: WeatherForecast(
+            cityLabel = settings.weatherManualCity,
+            currentTempCelsius = 24,
+            feelsLikeCelsius = 25,
+            windKmh = 11,
+            weatherCode = 0,
+            conditionDescription = "Céu limpo",
+            isDay = true
+        )
+    }
+
+    val previewSettings = remember(
+        settings,
+        sidebarHeightDraft,
+        sidebarBiasDraft,
+        sidebarFontSpDraft,
+        azScrimDraft,
+        clockSizeDraft,
+        dateSizeDraft,
+        weatherSizeDraft,
+        batterySizeDraft,
+        networkSizeDraft,
+        mobileSignalSizeDraft
+    ) {
+        settings.copy(
+            sidebarHeightFraction = sidebarHeightDraft,
+            sidebarVerticalBias = sidebarBiasDraft,
+            sidebarFontSizeSp = sidebarFontSpDraft,
+            azListScrimAlpha = azScrimDraft,
+            clockScale = clockSizeDraft,
+            clockSizeScale = clockSizeDraft,
+            dateSizeScale = dateSizeDraft,
+            weatherSizeScale = weatherSizeDraft,
+            batterySizeScale = batterySizeDraft,
+            networkSizeScale = networkSizeDraft,
+            mobileSignalSizeScale = mobileSignalSizeDraft
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -161,7 +248,10 @@ fun SettingsScreen(
 
         // Real-Time Live Preview Pinned at the Top of Settings!
         SettingsLivePreviewCard(
-            settings = settings,
+            settings = previewSettings,
+            clockState = clockState,
+            systemStatus = systemStatus,
+            previewWeather = previewWeather,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 4.dp)
@@ -356,6 +446,40 @@ fun SettingsScreen(
                     valueRange = 0f..0.8f
                 )
 
+                Text(
+                    text = "Escurecimento (Scrim) ao abrir Lista A–Z: ${(azScrimDraft * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentFg.copy(alpha = 0.85f)
+                )
+                Slider(
+                    value = azScrimDraft,
+                    onValueChange = { v -> azScrimDraft = v.coerceIn(0f, 0.75f) },
+                    onValueChangeFinished = {
+                        onUpdateSettings { it.copy(azListScrimAlpha = azScrimDraft) }
+                    },
+                    valueRange = 0f..0.75f
+                )
+
+                SwitchRow(
+                    label = "Player de Mídia flutuante e transparente (Sem cartão opaco)",
+                    checked = settings.cardlessMediaPlayer,
+                    contentFg = contentFg,
+                    onCheckedChange = { v -> onUpdateSettings { it.copy(cardlessMediaPlayer = v) } }
+                )
+                SwitchRow(
+                    label = "Ocultar barra de status na tela inicial",
+                    checked = settings.hideStatusBarOnHome || settings.hideStatusBar,
+                    contentFg = contentFg,
+                    onCheckedChange = { v ->
+                        onUpdateSettings {
+                            it.copy(
+                                hideStatusBarOnHome = v,
+                                hideStatusBar = v
+                            )
+                        }
+                    }
+                )
+
                 SwitchRow(
                     label = "Desfoque (Blur) do fundo na lista A–Z, Busca e Pop-ups",
                     checked = settings.blurBackgroundOnOverlays,
@@ -423,6 +547,89 @@ fun SettingsScreen(
                     contentFg = contentFg,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(hideEmptyLetters = v) } }
                 )
+
+                Text(
+                    text = "Visibilidade da Barra Lateral:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentFg.copy(alpha = 0.85f)
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        SidebarVisibilityMode.HIDE_ON_HOME to "Ocultar na Tela Inicial",
+                        SidebarVisibilityMode.ALWAYS_VISIBLE to "Sempre Visível",
+                        SidebarVisibilityMode.ALWAYS_HIDDEN to "Sempre Oculta"
+                    ).forEach { (mode, label) ->
+                        FilterChip(
+                            selected = settings.sidebarVisibilityMode == mode,
+                            onClick = { onUpdateSettings { it.copy(sidebarVisibilityMode = mode) } },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Altura da Barra Lateral: ${(sidebarHeightDraft * 100).roundToInt()}% da tela",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentFg.copy(alpha = 0.85f)
+                )
+                Slider(
+                    value = sidebarHeightDraft,
+                    onValueChange = { v -> sidebarHeightDraft = v.coerceIn(0.35f, 0.85f) },
+                    onValueChangeFinished = {
+                        onUpdateSettings { it.copy(sidebarHeightFraction = sidebarHeightDraft) }
+                    },
+                    valueRange = 0.35f..0.85f
+                )
+
+                Text(
+                    text = "Posição Vertical da Barra (Topo ↔ Base): ${(sidebarBiasDraft * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentFg.copy(alpha = 0.85f)
+                )
+                Slider(
+                    value = sidebarBiasDraft,
+                    onValueChange = { v -> sidebarBiasDraft = v.coerceIn(0f, 1f) },
+                    onValueChangeFinished = {
+                        onUpdateSettings { it.copy(sidebarVerticalBias = sidebarBiasDraft) }
+                    },
+                    valueRange = 0f..1f
+                )
+
+                Text(
+                    text = "Tamanho das Letras da Barra: ${String.format(java.util.Locale.US, "%.1f", sidebarFontSpDraft)} sp",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentFg.copy(alpha = 0.85f)
+                )
+                Slider(
+                    value = sidebarFontSpDraft,
+                    onValueChange = { v -> sidebarFontSpDraft = v.coerceIn(10f, 16f) },
+                    onValueChangeFinished = {
+                        onUpdateSettings { it.copy(sidebarFontSizeSp = sidebarFontSpDraft) }
+                    },
+                    valueRange = 10f..16f
+                )
+
+                Text(
+                    text = "Largura da Zona de Toque Oculta:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentFg.copy(alpha = 0.85f)
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        SidebarTouchZoneWidth.NARROW to "Estreita (28dp)",
+                        SidebarTouchZoneWidth.STANDARD to "Padrão (40dp)",
+                        SidebarTouchZoneWidth.WIDE to "Ampla (54dp)"
+                    ).forEach { (zone, label) ->
+                        FilterChip(
+                            selected = settings.sidebarTouchZoneWidth == zone,
+                            onClick = { onUpdateSettings { it.copy(sidebarTouchZoneWidth = zone) } },
+                            label = { Text(label) }
+                        )
+                    }
+                }
 
                 OutlinedButton(
                     onClick = onOpenDisplayAreaEditor,
@@ -618,19 +825,19 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. Clock Styles & Scale
-            SettingsCard(title = "Estilos de Relógio, Clima & Agenda", contentFg = contentFg) {
-                SwitchRow(
-                    label = "Exibir cabeçalho de Relógio no topo",
-                    checked = settings.showClockWidget,
-                    contentFg = contentFg,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(showClockWidget = v) } }
+            // 5. Modular Island: Individual Markers & Resizable Scales
+            SettingsCard(title = "Personalizar Ilha (Marcadores e Tamanhos)", contentFg = contentFg) {
+                Text(
+                    text = "Estilo do Relógio:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentFg.copy(alpha = 0.85f)
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
+                        ClockStyle.SPLIT_BASELINE to "Assimétrico (08 15)",
                         ClockStyle.MINIMALIST to "Minimalista Clean",
                         ClockStyle.EDITORIAL_BOLD to "Negrito / Editorial",
                         ClockStyle.STACKED to "Empilhado (HH / mm)",
@@ -647,29 +854,147 @@ fun SettingsScreen(
                     }
                 }
 
-                Text(
-                    text = "Tamanho do Relógio: ${(settings.clockScale * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = contentFg.copy(alpha = 0.85f)
-                )
-                Slider(
-                    value = settings.clockScale,
-                    onValueChange = { v -> onUpdateSettings { it.copy(clockScale = v) } },
-                    valueRange = 0.75f..1.40f
+                HorizontalDivider(color = contentFg.copy(alpha = 0.1f))
+
+                // 1. Clock (Hour/Minute)
+                IslandMarkerScaleControl(
+                    label = "1. Relógio (Hora / Minuto)",
+                    enabled = settings.showClockWidget,
+                    scale = clockSizeDraft,
+                    valueRange = 0.6f..1.8f,
+                    contentFg = contentFg,
+                    onToggle = { v -> onUpdateSettings { it.copy(showClockWidget = v) } },
+                    onScaleDraftChange = { v -> clockSizeDraft = v.coerceIn(0.6f, 1.8f) },
+                    onScaleChangeFinished = {
+                        onUpdateSettings {
+                            it.copy(
+                                clockSizeScale = clockSizeDraft,
+                                clockScale = clockSizeDraft
+                            )
+                        }
+                    }
                 )
 
-                SwitchRow(
-                    label = "Mostrar temperatura atual (Open-Meteo)",
-                    checked = settings.showWeatherInHeader,
+                // 2. Date
+                IslandMarkerScaleControl(
+                    label = "2. Data",
+                    enabled = settings.showDateInHeader,
+                    scale = dateSizeDraft,
+                    valueRange = 0.7f..1.8f,
                     contentFg = contentFg,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(showWeatherInHeader = v) } }
+                    onToggle = { v -> onUpdateSettings { it.copy(showDateInHeader = v) } },
+                    onScaleDraftChange = { v -> dateSizeDraft = v.coerceIn(0.7f, 1.8f) },
+                    onScaleChangeFinished = {
+                        onUpdateSettings { it.copy(dateSizeScale = dateSizeDraft) }
+                    }
                 )
+
+                // 3. Weather
+                IslandMarkerScaleControl(
+                    label = "3. Clima / Tempo (Open-Meteo)",
+                    enabled = settings.showWeatherInHeader,
+                    scale = weatherSizeDraft,
+                    valueRange = 0.7f..1.8f,
+                    contentFg = contentFg,
+                    onToggle = { v -> onUpdateSettings { it.copy(showWeatherInHeader = v) } },
+                    onScaleDraftChange = { v -> weatherSizeDraft = v.coerceIn(0.7f, 1.8f) },
+                    onScaleChangeFinished = {
+                        onUpdateSettings { it.copy(weatherSizeScale = weatherSizeDraft) }
+                    }
+                )
+
+                // 4. Battery
+                IslandMarkerScaleControl(
+                    label = "4. Bateria (% e carregamento)",
+                    enabled = settings.showBatteryInIsland,
+                    scale = batterySizeDraft,
+                    valueRange = 0.7f..1.8f,
+                    contentFg = contentFg,
+                    onToggle = { v -> onUpdateSettings { it.copy(showBatteryInIsland = v) } },
+                    onScaleDraftChange = { v -> batterySizeDraft = v.coerceIn(0.7f, 1.8f) },
+                    onScaleChangeFinished = {
+                        onUpdateSettings { it.copy(batterySizeScale = batterySizeDraft) }
+                    }
+                )
+
+                // 5. Current Network
+                IslandMarkerScaleControl(
+                    label = "5. Rede Atual (Wi-Fi / Conexão)",
+                    enabled = settings.showNetworkInIsland,
+                    scale = networkSizeDraft,
+                    valueRange = 0.7f..1.8f,
+                    contentFg = contentFg,
+                    onToggle = { v -> onUpdateSettings { it.copy(showNetworkInIsland = v) } },
+                    onScaleDraftChange = { v -> networkSizeDraft = v.coerceIn(0.7f, 1.8f) },
+                    onScaleChangeFinished = {
+                        onUpdateSettings { it.copy(networkSizeScale = networkSizeDraft) }
+                    }
+                )
+
+                // 6. Mobile Data Signal Bars
+                IslandMarkerScaleControl(
+                    label = "6. Sinal de Dados Móveis (Barras + 5G/4G)",
+                    enabled = settings.showMobileSignalInIsland,
+                    scale = mobileSignalSizeDraft,
+                    valueRange = 0.7f..1.8f,
+                    contentFg = contentFg,
+                    onToggle = { v -> onUpdateSettings { it.copy(showMobileSignalInIsland = v) } },
+                    onScaleDraftChange = { v -> mobileSignalSizeDraft = v.coerceIn(0.7f, 1.8f) },
+                    onScaleChangeFinished = {
+                        onUpdateSettings { it.copy(mobileSignalSizeScale = mobileSignalSizeDraft) }
+                    }
+                )
+
+                if ((settings.showMobileSignalInIsland || settings.showNetworkInIsland) &&
+                    systemStatus.hasCellularHardware &&
+                    !systemStatus.hasPhoneStatePermission
+                ) {
+                    Text(
+                        text = "Opcional: conceda permissão de status do telefone para identificar exatamente 5G / 4G+ / LTE ao lado das barras de sinal (sem ela, as barras e o estado básico continuam funcionando).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentFg.copy(alpha = 0.74f)
+                    )
+                    OutlinedButton(
+                        onClick = onRequestPhoneStatePermission,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Conceder Permissão para Tipo Móvel (5G / 4G+)")
+                    }
+                }
+
                 SwitchRow(
-                    label = "Mostrar próximo evento da Agenda",
+                    label = "Mostrar próximo evento da Agenda na Ilha",
                     checked = settings.showCalendarInHeader,
                     contentFg = contentFg,
                     onCheckedChange = { v -> onUpdateSettings { it.copy(showCalendarInHeader = v) } }
                 )
+
+                OutlinedButton(
+                    onClick = {
+                        clockSizeDraft = 1.0f
+                        dateSizeDraft = 1.0f
+                        weatherSizeDraft = 1.0f
+                        batterySizeDraft = 1.0f
+                        networkSizeDraft = 1.0f
+                        mobileSignalSizeDraft = 1.0f
+                        onUpdateSettings {
+                            it.copy(
+                                clockScale = 1.0f,
+                                clockSizeScale = 1.0f,
+                                dateSizeScale = 1.0f,
+                                weatherSizeScale = 1.0f,
+                                batterySizeScale = 1.0f,
+                                networkSizeScale = 1.0f,
+                                mobileSignalSizeScale = 1.0f
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Outlined.RestartAlt, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Resetar Tamanhos (100%)")
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -722,10 +1047,17 @@ fun SettingsScreen(
                     onCheckedChange = { v -> onUpdateSettings { it.copy(showWaveBubble = v) } }
                 )
                 SwitchRow(
-                    label = "Ocultar Barra de Status",
-                    checked = settings.hideStatusBar,
+                    label = "Ocultar Barra de Status na Tela Inicial",
+                    checked = settings.hideStatusBarOnHome || settings.hideStatusBar,
                     contentFg = contentFg,
-                    onCheckedChange = { v -> onUpdateSettings { it.copy(hideStatusBar = v) } }
+                    onCheckedChange = { v ->
+                        onUpdateSettings {
+                            it.copy(
+                                hideStatusBarOnHome = v,
+                                hideStatusBar = v
+                            )
+                        }
+                    }
                 )
                 SwitchRow(
                     label = "Ocultar Barra de Navegação",
@@ -1016,13 +1348,60 @@ fun SettingsScreen(
     }
 }
 
+@Composable
+private fun IslandMarkerScaleControl(
+    label: String,
+    enabled: Boolean,
+    scale: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    contentFg: Color,
+    onToggle: (Boolean) -> Unit,
+    onScaleDraftChange: (Float) -> Unit,
+    onScaleChangeFinished: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onToggle(!enabled) }
+                .padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "$label · ${(scale * 100).roundToInt()}%",
+                style = MaterialTheme.typography.bodyLarge,
+                color = contentFg,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            )
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle
+            )
+        }
+        if (enabled) {
+            Slider(
+                value = scale,
+                onValueChange = onScaleDraftChange,
+                onValueChangeFinished = onScaleChangeFinished,
+                valueRange = valueRange
+            )
+        }
+    }
+}
+
 /**
- * Interactive real-time mini Home Screen preview reflecting all Theme, Clock, Typography,
- * Icon Shape/Size/Monochrome, Alignment, Density, and Scrim changes live!
+ * Interactive real-time mini Home Screen & Modular Island preview reflecting all Theme,
+ * independent Island Marker sizes, Typography, Icon Shape/Size/Monochrome, Alignment, Density, and Scrim changes live!
  */
 @Composable
 private fun SettingsLivePreviewCard(
     settings: LauncherSettings,
+    clockState: ClockState,
+    systemStatus: SystemStatusState,
+    previewWeather: WeatherForecast,
     modifier: Modifier = Modifier
 ) {
     val visualSpec = LocalWaveVisualSpec.current
@@ -1076,7 +1455,7 @@ private fun SettingsLivePreviewCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (settings.scrollbarSide == ScrollbarSide.LEFT || settings.scrollbarSide == ScrollbarSide.BOTH) {
-                MiniWaveEdgePreview(fg = fg, accent = accent)
+                MiniWaveEdgePreview(settings = settings, fg = fg, accent = accent)
                 Spacer(Modifier.width(10.dp))
             }
 
@@ -1084,14 +1463,35 @@ private fun SettingsLivePreviewCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy((settings.itemVerticalSpacingDp / 2).coerceAtLeast(2).dp)
             ) {
-                if (settings.showClockWidget) {
+                val previewBaseFactor = 0.62f
+                val anyIslandMarker = settings.showClockWidget ||
+                    settings.showDateInHeader ||
+                    settings.showWeatherInHeader ||
+                    settings.showBatteryInIsland ||
+                    settings.showNetworkInIsland ||
+                    settings.showMobileSignalInIsland
+
+                if (anyIslandMarker) {
                     ProClockWeatherAgendaHeader(
                         clockStyle = settings.clockStyle,
                         foregroundColor = fg,
                         accentColor = accent,
-                        clockScale = (settings.clockScale * 0.58f).coerceIn(0.42f, 0.85f),
+                        clockState = clockState,
+                        systemStatus = systemStatus,
+                        showClock = settings.showClockWidget,
+                        clockScale = (settings.clockSizeScale * previewBaseFactor).coerceIn(0.36f, 1.15f),
+                        showDate = settings.showDateInHeader,
+                        dateScale = (settings.dateSizeScale * 0.78f).coerceIn(0.50f, 1.35f),
+                        showWeather = settings.showWeatherInHeader,
+                        weatherScale = (settings.weatherSizeScale * 0.78f).coerceIn(0.50f, 1.35f),
+                        showBattery = settings.showBatteryInIsland,
+                        batteryScale = (settings.batterySizeScale * 0.80f).coerceIn(0.52f, 1.40f),
+                        showNetwork = settings.showNetworkInIsland,
+                        networkScale = (settings.networkSizeScale * 0.80f).coerceIn(0.52f, 1.40f),
+                        showMobileSignal = settings.showMobileSignalInIsland,
+                        mobileSignalScale = (settings.mobileSignalSizeScale * 0.80f).coerceIn(0.52f, 1.40f),
                         enableTextShadow = settings.enableTextShadow,
-                        weather = null,
+                        weather = previewWeather,
                         nextEvent = null,
                         onOpenWeatherAgenda = {},
                         onLongPressHeader = {}
@@ -1155,7 +1555,7 @@ private fun SettingsLivePreviewCard(
 
             if (settings.scrollbarSide == ScrollbarSide.RIGHT || settings.scrollbarSide == ScrollbarSide.BOTH) {
                 Spacer(Modifier.width(10.dp))
-                MiniWaveEdgePreview(fg = fg, accent = accent)
+                MiniWaveEdgePreview(settings = settings, fg = fg, accent = accent)
             }
         }
 
@@ -1171,18 +1571,27 @@ private fun SettingsLivePreviewCard(
 }
 
 @Composable
-private fun MiniWaveEdgePreview(fg: Color, accent: Color) {
+private fun MiniWaveEdgePreview(
+    settings: LauncherSettings,
+    fg: Color,
+    accent: Color
+) {
+    val hiddenAlpha = if (settings.sidebarVisibilityMode == SidebarVisibilityMode.ALWAYS_VISIBLE) 0.85f else 0.32f
+    val previewSp = (settings.sidebarFontSizeSp * 0.75f).coerceIn(7.5f, 11.5f).sp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.padding(
+            top = (16f * settings.sidebarVerticalBias).dp
+        )
     ) {
-        listOf("★", "A", "M", "Z").forEachIndexed { i, sym ->
+        listOf("☆", "A", "M", "Z", "•").forEachIndexed { i, sym ->
             Text(
                 text = sym,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = if (i == 0) 11.sp else 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (i == 0) accent else fg.copy(alpha = 0.6f)
+                    fontSize = previewSp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (i == 0) accent.copy(alpha = hiddenAlpha.coerceAtLeast(0.55f)) else fg.copy(alpha = hiddenAlpha)
                 )
             )
         }

@@ -132,7 +132,7 @@ fun AppRowItem(
         HomeAlignment.END -> Arrangement.End
     }
 
-    val verticalPad = (settings.itemVerticalSpacingDp.coerceIn(0, 22) + 4).dp
+    val verticalPad = settings.itemVerticalSpacingDp.coerceIn(0, 24).dp
     val accentColor = MaterialTheme.colorScheme.primary
 
     Box(
@@ -244,7 +244,7 @@ fun AppRowItem(
                         Modifier
                     }
                 )
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .combinedClickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -261,7 +261,7 @@ fun AppRowItem(
                         onLongClick()
                     }
                 )
-                .padding(horizontal = 16.dp, vertical = verticalPad)
+                .padding(vertical = verticalPad)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -280,18 +280,12 @@ fun AppRowItem(
                         foregroundTint = foregroundColor
                     )
                     if (showLabel) {
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(22.dp))
                     }
                 }
 
                 if (showLabel) {
-                    val textShadow = if (settings.enableTextShadow) {
-                        Shadow(
-                            color = Color.Black.copy(alpha = 0.52f),
-                            offset = Offset(0f, 1.5f),
-                            blurRadius = 5f
-                        )
-                    } else null
+                    val textShadow = if (settings.enableTextShadow) CrispWallpaperShadow else null
 
                     Column(
                         horizontalAlignment = when (settings.itemAlignment) {
@@ -341,7 +335,7 @@ fun AppRowItem(
 
                 if (showIcon && settings.itemAlignment == HomeAlignment.END) {
                     if (showLabel) {
-                        Spacer(modifier = Modifier.width(16.dp))
+                        Spacer(modifier = Modifier.width(22.dp))
                     }
                     AppIconImage(
                         app = app,

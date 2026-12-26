@@ -9,41 +9,55 @@ import kotlin.math.exp
 import kotlin.math.roundToInt
 
 /**
- * Computes high-fluidity Gaussian + raised-cosine wave distortion for the Niagara Alphabet Wave Scrollbar.
- * Exposes both single-item fast inline math (for draw-phase graphicsLayer without allocation)
- * and batch transforms (for unit tests).
+ * Computes high-fluidity Gaussian + raised-cosine wave distortion for the Alphabet Wave Scrollbar.
+ * Structure: `☆` (Favorites) at top, `#` (optional numbers/symbols), `A–Z` (active letters), `•` (Universal Search dot) at bottom.
  */
 object WavePhysicsCalculator {
 
+    const val SYMBOL_FAVORITES = "☆"
+    const val SYMBOL_LEGACY_FAVORITES = "★"
+    const val SYMBOL_HASH = "#"
+    const val SYMBOL_SEARCH_DOT = "•"
+
+    fun isFavoritesSymbol(symbol: String): Boolean =
+        symbol == SYMBOL_FAVORITES || symbol == SYMBOL_LEGACY_FAVORITES
+
     val DEFAULT_SYMBOLS: List<String> = buildList {
-        add("★")
+        add(SYMBOL_FAVORITES)
+        add(SYMBOL_HASH)
         for (c in 'A'..'Z') add(c.toString())
-        add("#")
+        add(SYMBOL_SEARCH_DOT)
     }
 
     /**
-     * Dynamically builds the sidebar symbol list (`★` + active `A..Z` + conditional `#`).
-     * - When [hideEmptyLetters] is true, only letters with at least one visible app are included.
-     * - `#` is only included if at least one visible app starts with a digit or symbol.
+     * Dynamically builds the ergonomic sidebar symbol list:
+     * - `☆` at top (Favorites)
+     * - `#` right below `☆` ONLY if at least one visible app starts with a digit or symbol
+     * - `A..Z` (filtered to non-empty letters when [hideEmptyLetters] is true)
+     * - `•` discreet search dot at the bottom
      */
     fun buildActiveSymbols(
         visibleApps: List<AppItem>,
-        hideEmptyLetters: Boolean
+        hideEmptyLetters: Boolean,
+        includeSearchDot: Boolean = true
     ): List<String> {
         val present = HashSet<String>(32)
         for (i in visibleApps.indices) {
             present.add(visibleApps[i].sectionLetter)
         }
-        return buildList(28) {
-            add("★")
+        return buildList(30) {
+            add(SYMBOL_FAVORITES)
+            if (present.contains(SYMBOL_HASH)) {
+                add(SYMBOL_HASH)
+            }
             for (c in 'A'..'Z') {
                 val letter = c.toString()
                 if (!hideEmptyLetters || present.contains(letter)) {
                     add(letter)
                 }
             }
-            if (present.contains("#")) {
-                add("#")
+            if (includeSearchDot) {
+                add(SYMBOL_SEARCH_DOT)
             }
         }
     }
@@ -57,7 +71,7 @@ object WavePhysicsCalculator {
         count: Int,
         touchFraction: Float,
         waveProgress: Float,
-        waveRadiusInItems: Float = 4.8f
+        waveRadiusInItems: Float = 4.6f
     ) {
         val safeCount = count.coerceAtMost(outFactors.size)
         for (i in 0 until safeCount) {
@@ -81,7 +95,8 @@ object WavePhysicsCalculator {
     )
 
     fun symbolIndex(symbol: String, symbols: List<String> = DEFAULT_SYMBOLS): Int {
-        val idx = symbols.indexOf(symbol)
+        val normalized = if (isFavoritesSymbol(symbol)) SYMBOL_FAVORITES else symbol
+        val idx = symbols.indexOf(normalized)
         return if (idx >= 0) idx else 0
     }
 
@@ -90,16 +105,12 @@ object WavePhysicsCalculator {
         return (fraction.coerceIn(0f, 1f) * (count - 1)).roundToInt().coerceIn(0, count - 1)
     }
 
-    /**
-     * Zero-allocation scalar wave intensity for item [index] read directly inside Modifier.graphicsLayer.
-     * Combines a smooth Gaussian bell with a raised-cosine envelope so tails hit exact 0.0f cleanly.
-     */
     fun computeItemWaveFactor(
         index: Int,
         count: Int,
         touchFraction: Float,
         waveProgress: Float,
-        waveRadiusInItems: Float = 4.8f
+        waveRadiusInItems: Float = 4.6f
     ): Float {
         if (count <= 0 || waveProgress <= 0.001f) return 0f
         val continuousFocus = touchFraction.coerceIn(0f, 1f) * (count - 1).coerceAtLeast(1)
@@ -113,18 +124,12 @@ object WavePhysicsCalculator {
         return ((0.55f * gaussian + 0.45f * cosineEnvelope) * waveProgress).coerceIn(0f, 1f)
     }
 
-    /**
-     * Progressive scale curve:
-     * - Active letter at crest -> ~1.62x
-     * - Immediate neighbor (d=1) -> ~1.36x
-     * - Second neighbor (d=2) -> ~1.16x
-     */
     fun computeItemScale(
         waveFactor: Float,
         isSelectedIdle: Boolean
     ): Float {
-        val activeWaveScale = 1f + (0.62f * waveFactor)
-        val idleBoost = if (isSelectedIdle && waveFactor < 0.1f) 0.16f else 0f
+        val activeWaveScale = 1f + (0.60f * waveFactor)
+        val idleBoost = if (isSelectedIdle && waveFactor < 0.1f) 0.14f else 0f
         return activeWaveScale + idleBoost
     }
 
@@ -133,11 +138,12 @@ object WavePhysicsCalculator {
         touchFraction: Float,
         waveProgress: Float,
         selectedSymbol: String,
-        waveRadiusInItems: Float = 4.8f
+        waveRadiusInItems: Float = 4.6f
     ): List<WaveItemTransform> {
         val count = symbols.size
         if (count == 0) return emptyList()
         val activeIdx = activeIndexForFraction(touchFraction, count)
+        val normSelected = if (isFavoritesSymbol(selectedSymbol)) SYMBOL_FAVORITES else selectedSymbol
 
         return symbols.mapIndexed { index, symbol ->
             val waveFactor = computeItemWaveFactor(
@@ -147,15 +153,15 @@ object WavePhysicsCalculator {
                 waveProgress = waveProgress,
                 waveRadiusInItems = waveRadiusInItems
             )
-            val isSelected = if (waveProgress > 0.15f) index == activeIdx else symbol == selectedSymbol
+            val isSelected = if (waveProgress > 0.15f) index == activeIdx else symbol == normSelected
             val scale = computeItemScale(
                 waveFactor = waveFactor,
-                isSelectedIdle = symbol == selectedSymbol && waveProgress <= 0.15f
+                isSelectedIdle = symbol == normSelected && waveProgress <= 0.15f
             )
             val alpha = when {
                 isSelected -> 1f
-                waveFactor > 0.04f -> (0.58f + 0.42f * waveFactor).coerceAtMost(1f)
-                else -> 0.52f
+                waveFactor > 0.04f -> (0.64f + 0.36f * waveFactor).coerceAtMost(1f)
+                else -> 0.78f
             }
             WaveItemTransform(
                 symbol = symbol,

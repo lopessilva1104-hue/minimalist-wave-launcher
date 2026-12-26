@@ -1,8 +1,15 @@
 package com.minimalist.wavelauncher.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,7 +38,6 @@ import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -52,24 +59,28 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.minimalist.wavelauncher.domain.model.AnimationSpeed
 import com.minimalist.wavelauncher.domain.model.FloatingActionType
+import com.minimalist.wavelauncher.ui.theme.LocalWaveVisualSpec
 import com.minimalist.wavelauncher.ui.theme.rememberLauncherMotion
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Niagara-style customizable Floating Wave Button with:
- * - Tactile press scale + tap pulse rotation
- * - Smooth icon morphing/rotation and floating secondary preview badge during Swipe-Up
+ * Discreet ~56.dp translucent bluish-gray Floating Wave Button:
+ * - On Home: displays the configured [tapAction] icon and supports secondary [swipeUpAction].
+ * - On Continuous A–Z List ([isAzListActive] = true): transitions smoothly via [AnimatedContent]
+ *   into the Search magnifying glass icon and opens Universal Search on tap.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FloatingWaveButton(
     tapAction: FloatingActionType,
     swipeUpAction: FloatingActionType,
+    isAzListActive: Boolean = false,
     animationSpeed: AnimationSpeed = AnimationSpeed.NORMAL,
     accentColor: Color,
     onTap: () -> Unit,
+    onSearchInAzMode: () -> Unit = onTap,
     onSwipeUp: () -> Unit,
     onLongPressConfigure: () -> Unit,
     modifier: Modifier = Modifier
@@ -78,6 +89,7 @@ fun FloatingWaveButton(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val motion = rememberLauncherMotion(animationSpeed)
+    val visualSpec = LocalWaveVisualSpec.current
 
     val swipeThresholdPx = with(density) { 48.dp.toPx() }
     val offsetY = remember { Animatable(0f) }
@@ -87,7 +99,7 @@ fun FloatingWaveButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.90f else 1f,
+        targetValue = if (isPressed) 0.91f else 1f,
         animationSpec = motion.bouncySpring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             baseStiffness = Spring.StiffnessMedium
@@ -95,16 +107,22 @@ fun FloatingWaveButton(
         label = "FabPressScale"
     )
 
-    val primaryIcon = remember(tapAction) { iconForFloatingAction(tapAction) }
+    val effectiveAction = if (isAzListActive) FloatingActionType.UNIVERSAL_SEARCH else tapAction
     val secondaryIcon = remember(swipeUpAction) { iconForFloatingAction(swipeUpAction) }
     val dragProgress = (abs(offsetY.value) / swipeThresholdPx).coerceIn(0f, 1f)
+
+    val fabFillColor = when {
+        visualSpec.isAmoledBlack -> Color(0xC7141C26)
+        visualSpec.isLightPreset -> Color(0xCC334155)
+        else -> Color(0xC7364659) // Translucent bluish-gray (~0.78f alpha)
+    }
+    val fabIconColor = Color.White
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Bottom,
         modifier = modifier
     ) {
-        // Floating preview pill for Secondary Swipe-Up Action
         if (swipeUpAction != FloatingActionType.NONE && dragProgress > 0.08f) {
             Box(
                 modifier = Modifier
@@ -118,7 +136,7 @@ fun FloatingWaveButton(
                     .clip(RoundedCornerShape(16.dp))
                     .background(
                         if (dragProgress >= 1f) accentColor
-                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+                        else Color(0xD91E293B)
                     )
                     .border(
                         width = 1.dp,
@@ -146,12 +164,13 @@ fun FloatingWaveButton(
                     scaleX = pressScale * stretch
                     scaleY = pressScale * stretch
                 }
-                .size(54.dp)
+                .size(56.dp)
+                .shadow(elevation = 6.dp, shape = CircleShape)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+                .background(fabFillColor)
                 .border(
-                    width = if (dragProgress >= 1f) 2.dp else 1.3.dp,
-                    color = accentColor.copy(alpha = 0.58f + 0.42f * dragProgress),
+                    width = if (dragProgress >= 1f) 1.8.dp else 1.dp,
+                    color = if (dragProgress >= 1f) accentColor else Color.White.copy(alpha = 0.22f),
                     shape = CircleShape
                 )
                 .pointerInput(tapAction, swipeUpAction, motion.speed) {
@@ -188,7 +207,11 @@ fun FloatingWaveButton(
                             tapSpinAnim.snapTo(0f)
                             tapSpinAnim.animateTo(360f, motion.bouncySpring())
                         }
-                        onTap()
+                        if (isAzListActive) {
+                            onSearchInAzMode()
+                        } else {
+                            onTap()
+                        }
                     },
                     onLongClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -197,22 +220,31 @@ fun FloatingWaveButton(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            // Primary icon morphs out & rotates as user swipes up
-            Icon(
-                imageVector = primaryIcon,
-                contentDescription = "Botão Wave",
-                tint = accentColor,
-                modifier = Modifier
-                    .size(24.dp)
-                    .graphicsLayer {
-                        alpha = (1f - dragProgress * 1.3f).coerceIn(0f, 1f)
-                        rotationZ = tapSpinAnim.value - (dragProgress * 90f)
-                        val s = 1f - 0.35f * dragProgress
-                        scaleX = s
-                        scaleY = s
-                    }
-            )
-            // Secondary icon morphs in during swipe up
+            AnimatedContent(
+                targetState = effectiveAction,
+                transitionSpec = {
+                    val dur = motion.scaledDuration(160)
+                    (fadeIn(tween(dur)) + scaleIn(tween(dur), initialScale = 0.72f)) togetherWith
+                        (fadeOut(tween(dur)) + scaleOut(tween(dur), targetScale = 0.72f))
+                },
+                label = "FabActionIconTransition"
+            ) { actionToRender ->
+                Icon(
+                    imageVector = iconForFloatingAction(actionToRender),
+                    contentDescription = "Botão Wave",
+                    tint = fabIconColor,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer {
+                            alpha = (1f - dragProgress * 1.3f).coerceIn(0f, 1f)
+                            rotationZ = tapSpinAnim.value - (dragProgress * 90f)
+                            val s = 1f - 0.35f * dragProgress
+                            scaleX = s
+                            scaleY = s
+                        }
+                )
+            }
+
             if (dragProgress > 0.15f && swipeUpAction != FloatingActionType.NONE) {
                 Icon(
                     imageVector = secondaryIcon,

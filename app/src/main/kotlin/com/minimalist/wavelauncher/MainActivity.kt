@@ -64,7 +64,15 @@ class MainActivity : FragmentActivity() {
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
+        homeViewModel.systemStatusMonitor.refreshSnapshotNow()
         homeViewModel.refreshWeatherAndAgenda()
+    }
+
+    private val phoneStatePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        homeViewModel.systemStatusMonitor.startListening()
+        homeViewModel.systemStatusMonitor.refreshSnapshotNow()
     }
 
     private val optionalPermissionsLauncher = registerForActivityResult(
@@ -109,14 +117,23 @@ class MainActivity : FragmentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
         setContent {
             val uiState by homeViewModel.uiState.collectAsStateWithLifecycle()
+            val clockState by homeViewModel.clockMonitor.clockState.collectAsStateWithLifecycle()
+            val systemStatus by homeViewModel.systemStatusMonitor.statusState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(uiState.settings.hideStatusBar, uiState.settings.hideNavigationBar) {
+            val shouldHideStatusOnHome =
+                (uiState.settings.hideStatusBarOnHome || uiState.settings.hideStatusBar) &&
+                    !uiState.isSettingsOpen &&
+                    uiState.settings.onboardingCompleted
+            val shouldHideNav = uiState.settings.hideNavigationBar && !uiState.isSettingsOpen
+
+            LaunchedEffect(shouldHideStatusOnHome, shouldHideNav) {
                 applySystemBarVisibility(
-                    hideStatus = uiState.settings.hideStatusBar,
-                    hideNav = uiState.settings.hideNavigationBar
+                    hideStatus = shouldHideStatusOnHome,
+                    hideNav = shouldHideNav
                 )
             }
 
@@ -127,6 +144,12 @@ class MainActivity : FragmentActivity() {
             ) {
                 HomeScreen(
                     uiState = uiState,
+                    clockState = clockState,
+                    systemStatus = systemStatus,
+                    onRefreshClockNow = homeViewModel.clockMonitor::refreshNow,
+                    onRequestPhoneStatePermission = {
+                        phoneStatePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                    },
                     widgetHostManager = homeViewModel.widgetHostManager,
                     getCachedIcon = homeViewModel::getCachedIcon,
                     loadIconAsync = homeViewModel::loadIconAsync,
@@ -256,17 +279,23 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        homeViewModel.clockMonitor.startListening()
+        homeViewModel.systemStatusMonitor.startListening()
         homeViewModel.widgetHostManager.startListening()
     }
 
     override fun onResume() {
         super.onResume()
+        homeViewModel.clockMonitor.refreshNow()
+        homeViewModel.systemStatusMonitor.refreshSnapshotNow()
         homeViewModel.refreshSystemState()
     }
 
     override fun onStop() {
         super.onStop()
         homeViewModel.widgetHostManager.stopListening()
+        homeViewModel.systemStatusMonitor.stopListening()
+        homeViewModel.clockMonitor.stopListening()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -405,7 +434,8 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun applySystemBarVisibility(hideStatus: Boolean, hideNav: Boolean) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (hideStatus) {
